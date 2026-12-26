@@ -1,0 +1,309 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="hero-gradient-admin p-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm">
+  <div>
+    <h3 class="fw-bold mb-1"><i class="bi bi-speedometer2 me-2"></i>Admin Dashboard</h3>
+    <p class="small mb-0 opacity-75">Live overview of users, soil &amp; crop predictions, uploaded datasets, and ThingSpeak sensor stations.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <a href="{% url 'thingspeak:admin_sensors' %}" class="btn btn-light text-primary btn-sm fw-semibold">
+      <i class="bi bi-broadcast-pin me-1"></i>Sensors (ThingSpeak)
+    </a>
+    <a href="{% url 'adminpanel:datasets' %}" class="btn btn-outline-light btn-sm fw-semibold">
+      <i class="bi bi-folder2-open me-1"></i>Datasets
+    </a>
+    <a href="{% url 'adminpanel:logs' %}" class="btn btn-outline-light btn-sm fw-semibold">
+      <i class="bi bi-journal-text me-1"></i>Full Logs
+    </a>
+  </div>
+</div>
+
+<!-- 5 Colourful Stat Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-4 col-xl">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3 h-100">
+      <div class="stat-icon-box bg-grad-sky"><i class="bi bi-people-fill"></i></div>
+      <div>
+        <div class="text-muted small">Total Users</div>
+        <div class="fs-3 fw-bold">{{ total_users }}</div>
+        <div class="small text-muted">{{ total_farmers }} Farmers</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3 h-100">
+      <div class="stat-icon-box bg-grad-green"><i class="bi bi-graph-up-arrow"></i></div>
+      <div>
+        <div class="text-muted small">Total Predictions</div>
+        <div class="fs-3 fw-bold text-success">{{ total_predictions }}</div>
+        <div class="small text-muted">All modes</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-4 col-xl">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3 h-100">
+      <div class="stat-icon-box bg-grad-orange"><i class="bi bi-calendar-check-fill"></i></div>
+      <div>
+        <div class="text-muted small">Predictions Today</div>
+        <div class="fs-3 fw-bold">{{ predictions_today }}</div>
+        <div class="small text-muted">Today's activity</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-6 col-xl">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3 h-100">
+      <div class="stat-icon-box bg-grad-purple"><i class="bi bi-folder-fill"></i></div>
+      <div>
+        <div class="text-muted small">Datasets &amp; Files</div>
+        <div class="fs-3 fw-bold">{{ dataset_count }}</div>
+        <div class="small text-muted">{{ dataset_files_count }} stored files</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-12 col-md-6 col-xl">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3 h-100">
+      <div class="stat-icon-box bg-grad-sky"><i class="bi bi-broadcast"></i></div>
+      <div>
+        <div class="text-muted small">Sensor Channels</div>
+        <div class="d-flex align-items-baseline gap-2">
+          <span class="fs-3 fw-bold text-success">{{ sensors_online }}</span>
+          <span class="small text-muted">Online /</span>
+          <span class="fs-4 fw-bold text-warning-emphasis">{{ sensors_offline }}</span>
+          <span class="small text-muted">Offline</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Row 1 Charts: Predictions/Day & Soil Type Distribution -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-7">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-activity text-info me-1"></i>Predictions per Day (Last 14 Days)</h6>
+      <div style="height: 240px; position: relative;">
+        <canvas id="adminDailyChart"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-pie-chart-fill text-success me-1"></i>Soil Type Distribution</h6>
+      {% if has_soil_data %}
+        <div style="height: 240px; position: relative;">
+          <canvas id="adminSoilChart"></canvas>
+        </div>
+      {% else %}
+        <div class="d-flex flex-column justify-content-center align-items-center text-muted text-center" style="height: 240px;">
+          <i class="bi bi-pie-chart fs-1 opacity-50 mb-2"></i>
+          <div class="small fw-semibold">No soil type predictions yet.</div>
+          <div class="small">Distribution chart will appear after the first prediction.</div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Row 2 Charts: Top Crops, Confidence Histogram, Mode Split -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-flower1 text-success me-1"></i>Top Recommended Crops</h6>
+      {% if has_crop_data %}
+        <div style="height: 230px; position: relative;">
+          <canvas id="adminCropChart"></canvas>
+        </div>
+      {% else %}
+        <div class="d-flex justify-content-center align-items-center text-muted small" style="height: 230px;">
+          No crop recommendations recorded yet.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart-fill text-warning me-1"></i>Confidence Histogram</h6>
+      <div style="height: 230px; position: relative;">
+        <canvas id="adminConfChart"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-diagram-3-fill text-primary me-1"></i>Prediction Mode Split</h6>
+      {% if has_mode_data %}
+        <div style="height: 230px; position: relative;">
+          <canvas id="adminModeChart"></canvas>
+        </div>
+      {% else %}
+        <div class="d-flex justify-content-center align-items-center text-muted small" style="height: 230px;">
+          No prediction mode data yet.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Bottom Tables: Recent Predictions & Latest Sensor Summary -->
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="glass-card p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="bi bi-journal-text text-primary me-1"></i>Recent Predictions</h6>
+        <a href="{% url 'adminpanel:logs' %}" class="btn btn-sm btn-outline-primary">View Full Logs</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle mb-0">
+          <thead>
+            <tr><th>ID</th><th>User</th><th>Mode</th><th>Soil</th><th>Conf.</th><th>Crop</th><th>Date</th></tr>
+          </thead>
+          <tbody>
+            {% for p in recent_logs %}
+              <tr>
+                <td>#{{ p.id }}</td>
+                <td class="fw-semibold">{{ p.user.username|default:"-" }}</td>
+                <td class="small">{{ p.get_mode_display }}</td>
+                <td>{{ p.soil_type }}</td>
+                <td>{{ p.confidence|floatformat:1 }}%</td>
+                <td><span class="badge bg-grad-green">{{ p.recommended_crop }}</span></td>
+                <td class="small text-muted">{{ p.created_at|date:"M d, H:i" }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="7" class="text-center text-muted py-4">No predictions recorded yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="glass-card p-3 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0"><i class="bi bi-broadcast text-info me-1"></i>Latest Sensor Readings Summary</h6>
+        <a href="{% url 'thingspeak:admin_sensors' %}" class="btn btn-sm btn-outline-info">Manage Sensors</a>
+      </div>
+      {% for s in sensor_summaries %}
+        <div class="border rounded p-2 mb-2">
+          <div class="d-flex justify-content-between align-items-center">
+            <strong class="small">{{ s.name }} (#{{ s.channel_id }})</strong>
+            <span class="badge {% if s.online %}text-bg-success{% else %}text-bg-warning{% endif %}">{{ s.status_label }}</span>
+          </div>
+          {% if s.latest %}
+            <div class="small text-muted mt-1">
+              Moisture: <strong>{{ s.latest.soil_moisture|default:"-" }}%</strong> &middot;
+              Temp: <strong>{{ s.latest.temperature|default:"-" }}°C</strong> &middot;
+              Humidity: <strong>{{ s.latest.humidity|default:"-" }}%</strong> &middot;
+              pH: <strong>{{ s.latest.ph|default:"-" }}</strong>
+            </div>
+            <div class="small text-muted">Updated: {{ s.last_updated }}</div>
+          {% elif s.error %}
+            <div class="small text-warning-emphasis mt-1">{{ s.error }}</div>
+          {% endif %}
+        </div>
+      {% empty %}
+        <div class="text-center text-muted small py-5">
+          No active ThingSpeak sensor channels configured yet.
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const palette = ["#2e7d32", "#0288d1", "#f57c00", "#7b1fa2", "#fbc02d", "#0d9488", "#dc2626", "#64748b"];
+  const dailyC = {{ daily_chart_json|safe }};
+  const soilC = {{ soil_chart_json|safe }};
+  const cropC = {{ crop_chart_json|safe }};
+  const confC = {{ conf_chart_json|safe }};
+  const modeC = {{ mode_chart_json|safe }};
+
+  new Chart(document.getElementById("adminDailyChart"), {
+    type: "line",
+    data: {
+      labels: dailyC.labels,
+      datasets: [{
+        label: "Predictions",
+        data: dailyC.values,
+        borderColor: "#0288d1",
+        backgroundColor: "rgba(2,136,209,0.16)",
+        fill: true,
+        tension: 0.35
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+    }
+  });
+
+  const soilEl = document.getElementById("adminSoilChart");
+  if (soilEl && soilC.labels.length) {
+    new Chart(soilEl, {
+      type: "doughnut",
+      data: {
+        labels: soilC.labels,
+        datasets: [{ data: soilC.values, backgroundColor: palette, borderWidth: 2 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } } }
+    });
+  }
+
+  const cropEl = document.getElementById("adminCropChart");
+  if (cropEl && cropC.labels.length) {
+    new Chart(cropEl, {
+      type: "bar",
+      data: {
+        labels: cropC.labels,
+        datasets: [{ label: "Count", data: cropC.values, backgroundColor: palette, borderRadius: 6 }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+      }
+    });
+  }
+
+  new Chart(document.getElementById("adminConfChart"), {
+    type: "bar",
+    data: {
+      labels: confC.labels,
+      datasets: [{
+        label: "Count",
+        data: confC.values,
+        backgroundColor: ["#7b1fa2", "#f57c00", "#fbc02d", "#0288d1", "#2e7d32"],
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+    }
+  });
+
+  const modeEl = document.getElementById("adminModeChart");
+  if (modeEl && modeC.labels.length) {
+    new Chart(modeEl, {
+      type: "doughnut",
+      data: {
+        labels: modeC.labels,
+        datasets: [{ data: modeC.values, backgroundColor: ["#2e7d32", "#f57c00", "#7b1fa2", "#0288d1"], borderWidth: 2 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } } }
+    });
+  }
+</script>
+{% endblock %}

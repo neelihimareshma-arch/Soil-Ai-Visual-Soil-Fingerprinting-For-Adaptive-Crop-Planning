@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Farmer Registration - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="auth-layout auth-layout-register">
+  <aside class="auth-art-panel">
+    <span class="badge rounded-pill bg-white bg-opacity-10 text-white border border-light border-opacity-25 mb-3">YOUR FARM, YOUR PLAN</span>
+    <h2 class="display-6 fw-bold">Start with the soil beneath your feet.</h2>
+    <p class="text-white-50">Create your workspace to save field scans, sensor context, and crop recommendations.</p>
+    <svg viewBox="0 0 360 245" role="img" aria-label="Growing plant and fingerprint rings">
+      <g fill="none" stroke="#d9b45c" stroke-opacity=".78" stroke-width="3">
+        <path d="M60 156c-4-68 44-119 116-119 67 0 123 49 123 114"/>
+        <path d="M84 166c-6-52 29-91 89-91 52 0 96 37 96 85"/>
+        <path d="M111 174c-4-34 18-61 55-62 35-1 67 24 67 57 0 27-9 49-28 68"/>
+      </g>
+      <path d="M181 186c2-33 0-58-2-82" fill="none" stroke="#a9c789" stroke-width="8" stroke-linecap="round"/>
+      <path d="M180 131c-28-3-43-18-48-38 25 0 44 9 52 29" fill="#a9c789"/>
+      <path d="M182 114c4-23 19-38 41-43 2 24-8 42-30 50" fill="#7fa271"/>
+      <path d="M28 202c58-19 108-10 155-3 48 7 96-3 149-19v65H28Z" fill="#805943"/>
+      <path d="M28 225c58-12 108-6 155 0 48 6 96-3 149-10v30H28Z" fill="#c96e4e"/>
+    </svg>
+    <div class="auth-tagline"><img src="{% static 'icons/soilprint-mark.svg' %}" alt="" width="34" height="34"> Know your soil. Plan your crop.</div>
+  </aside>
+  <div class="auth-form-panel">
+    <div class="card-soil p-4">
+      <div class="text-center mb-3">
+        <span class="badge text-bg-success px-3 py-2 mb-2">New Farmer Account</span>
+        <h3 class="fw-bold">Register on SoilPrint</h3>
+      </div>
+
+      <form method="post" data-loading>
+        {% csrf_token %}
+        <div class="row g-3">
+          {% for field in form %}
+            <div class="{% if field.name in 'first_name,last_name,phone,farm_size_acres,password1,password2' %}col-md-6{% else %}col-12{% endif %}">
+              <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="text-danger small">{{ field.errors|striptags }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <button type="submit" class="btn btn-soil w-100 py-2 mt-4 fw-semibold">
+          <i class="bi bi-person-plus-fill me-1"></i>Register
+        </button>
+      </form>
+      <div class="text-center small mt-3">
+        Already registered? <a href="{% url 'accounts:login' %}" class="text-success fw-semibold">Sign in</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

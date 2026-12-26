@@ -1,0 +1,153 @@
+<div id="{{ cam_root_id|default:'liveSoilCameraCard' }}" class="glass-card p-4">
+  {% csrf_token %}
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <div>
+      <h5 class="fw-bold mb-0"><i class="bi bi-camera-video-fill text-success me-2"></i>Live Soil Camera</h5>
+      <div class="small text-muted">Capture soil directly from your laptop webcam or Android IP Webcam</div>
+    </div>
+    <span data-cam-role="status-badge" class="badge rounded-pill px-3 py-2 bg-secondary-subtle text-secondary-emphasis d-inline-flex align-items-center gap-2">
+      <span data-cam-role="status-dot" class="cam-status-dot disconnected"></span>
+      <span data-cam-role="status-text">Disconnected</span>
+    </span>
+  </div>
+
+  <!-- Camera Source Selection -->
+  <div class="row g-3 align-items-end mb-3">
+    <div class="col-lg-5">
+      <label class="form-label small fw-semibold mb-1">Camera Source</label>
+      <div class="btn-group w-100" role="group" aria-label="Select camera source">
+        <input type="radio" class="btn-check" name="{{ cam_radio_name|default:'cam_source' }}" id="{{ cam_prefix|default:'dash' }}CamLaptop" value="laptop" data-cam-role="source-radio" checked>
+        <label class="btn btn-outline-success" for="{{ cam_prefix|default:'dash' }}CamLaptop">
+          <i class="bi bi-laptop me-1"></i>Laptop Webcam
+        </label>
+        <input type="radio" class="btn-check" name="{{ cam_radio_name|default:'cam_source' }}" id="{{ cam_prefix|default:'dash' }}CamIp" value="ip" data-cam-role="source-radio">
+        <label class="btn btn-outline-primary" for="{{ cam_prefix|default:'dash' }}CamIp">
+          <i class="bi bi-phone me-1"></i>Mobile IP Webcam
+        </label>
+      </div>
+    </div>
+
+    <div class="col-lg-7 d-none" data-cam-role="ip-config">
+      <label class="form-label small fw-semibold mb-1" for="{{ cam_prefix|default:'dash' }}IpUrlInput">Mobile IP Webcam URL</label>
+      <input
+        type="text"
+        id="{{ cam_prefix|default:'dash' }}IpUrlInput"
+        data-cam-role="ip-url"
+        class="form-control"
+        placeholder="{{ example_camera_url|default:'http://192.168.1.105:8080/video' }}"
+        autocomplete="off"
+        spellcheck="false"
+      >
+      <div class="form-text small">
+        Example: <code>{{ example_camera_url|default:'http://192.168.1.105:8080/video' }}</code> (or <code>192.168.1.105:8080</code>). Connect phone and laptop to the same Wi-Fi network; enter a single IPv4/IPv6 address and port.
+      </div>
+    </div>
+  </div>
+
+  <!-- Action Controls -->
+  <div class="d-flex flex-wrap gap-2 mb-3">
+    <button type="button" data-cam-role="start-btn" class="btn btn-soil">
+      <i class="bi bi-play-circle me-1"></i>Start Camera
+    </button>
+    <button type="button" data-cam-role="stop-btn" class="btn btn-outline-danger" disabled>
+      <i class="bi bi-stop-circle me-1"></i>Stop Camera
+    </button>
+    <button type="button" data-cam-role="capture-btn" class="btn btn-success" disabled>
+      <i class="bi bi-camera-fill me-1"></i>Capture Soil Image
+    </button>
+    <button type="button" data-cam-role="retake-btn" class="btn btn-outline-warning d-none">
+      <i class="bi bi-arrow-counterclockwise me-1"></i>Retake Image
+    </button>
+    {% if show_predict_btn|default:True %}
+      <button type="button" data-cam-role="predict-btn" class="btn btn-primary ms-lg-auto fw-semibold" disabled>
+        <i class="bi bi-cpu me-1"></i>Predict Soil Type
+      </button>
+    {% endif %}
+  </div>
+
+  <!-- Clear Error & Network Warning Alerts -->
+  <div data-cam-role="error-box" class="alert alert-danger d-none mb-3" role="alert">
+    <div class="d-flex align-items-start gap-2">
+      <i class="bi bi-exclamation-triangle-fill fs-5 flex-shrink-0"></i>
+      <div>
+        <div class="fw-semibold" data-cam-role="error-text"></div>
+        <div class="small mt-1" data-cam-role="error-hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <div data-cam-role="warning-box" class="alert alert-warning d-none mb-3" role="alert">
+    <div class="d-flex align-items-start gap-2">
+      <i class="bi bi-wifi fs-5 flex-shrink-0"></i>
+      <div class="small" data-cam-role="warning-text"></div>
+    </div>
+  </div>
+
+  <!-- Live Preview + Captured Soil Image Preview -->
+  <div class="row g-3">
+    <div class="col-md-6">
+      <div class="small fw-semibold text-muted mb-1"><i class="bi bi-broadcast me-1"></i>Live Camera Preview</div>
+      <div class="scan-frame cam-preview-box">
+        <div data-cam-role="live-placeholder" class="text-center text-muted p-4">
+          <i class="bi bi-camera-video display-5 opacity-50"></i>
+          <div class="mt-2 fw-semibold">Camera Preview Offline</div>
+          <div class="small" data-cam-role="placeholder-hint">Click Start Camera and allow webcam permission to preview soil.</div>
+        </div>
+        <video data-cam-role="laptop-video" autoplay playsinline muted class="d-none"></video>
+        <img data-cam-role="ip-live-img" alt="Mobile IP Webcam Live Preview" class="d-none">
+        <canvas data-cam-role="capture-canvas" class="d-none"></canvas>
+      </div>
+    </div>
+
+    <div class="col-md-6">
+      <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="small fw-semibold text-muted"><i class="bi bi-image me-1"></i>Captured Soil Image</span>
+        <span class="small text-muted" data-cam-role="captured-meta"></span>
+      </div>
+      <div class="scan-frame cam-preview-box">
+        <div data-cam-role="captured-placeholder" class="text-center text-muted p-4">
+          <i class="bi bi-bounding-box-circles display-5 opacity-50"></i>
+          <div class="mt-2 fw-semibold">No Image Captured Yet</div>
+          <div class="small">Capture a clear topsoil sample photo to run AI prediction.</div>
+        </div>
+        <img data-cam-role="captured-img" alt="Captured Soil Sample Preview" class="d-none">
+      </div>
+    </div>
+  </div>
+
+  <!-- Loading Indicator During Prediction -->
+  <div data-cam-role="loading-box" class="alert alert-info d-none mt-3 mb-0" role="status">
+    <div class="d-flex align-items-center gap-3">
+      <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+      <div class="small fw-semibold">Running MobileNetV2 soil classification, visual fingerprinting, and adaptive crop planning...</div>
+    </div>
+  </div>
+
+  {% if show_inline_result|default:True %}
+    <!-- Inline Prediction & Adaptive Crop Result (Dashboard) -->
+    <div id="{{ cam_prefix|default:'dash' }}CamResultCard" class="d-none mt-4 pt-3 border-top">
+      <div class="row g-3 align-items-center">
+        <div class="col-md-3">
+          <img id="{{ cam_prefix|default:'dash' }}ResImg" src="" alt="Saved Soil Sample" class="img-fluid rounded border w-100" style="max-height:170px;object-fit:cover;">
+        </div>
+        <div class="col-md-5">
+          <div class="small text-muted mb-1">Predicted Soil Type (<span id="{{ cam_prefix|default:'dash' }}ResMethod"></span>)</div>
+          <h4 class="fw-bold text-success mb-1" id="{{ cam_prefix|default:'dash' }}ResSoil">-</h4>
+          <div class="small mb-2">
+            Confidence: <strong id="{{ cam_prefix|default:'dash' }}ResConf">0%</strong> &middot;
+            Crop Soil Group: <strong id="{{ cam_prefix|default:'dash' }}ResGroup">-</strong>
+          </div>
+          <div class="d-flex flex-wrap gap-2">
+            <a id="{{ cam_prefix|default:'dash' }}ResDetailLink" href="#" class="btn btn-sm btn-soil">Full Analysis &amp; Fingerprint</a>
+            <a id="{{ cam_prefix|default:'dash' }}ResPdfLink" href="#" class="btn btn-sm btn-outline-secondary"><i class="bi bi-file-earmark-pdf me-1"></i>PDF Report</a>
+          </div>
+        </div>
+        <div class="col-md-4">
+          <div class="small fw-bold text-uppercase text-muted mb-2">Top Adaptive Crop Recommendations</div>
+          <div id="{{ cam_prefix|default:'dash' }}ResCrops" class="d-flex flex-column gap-2"></div>
+        </div>
+      </div>
+      <div id="{{ cam_prefix|default:'dash' }}ResAdvisory" class="row g-2 mt-3 small"></div>
+    </div>
+  {% endif %}
+</div>

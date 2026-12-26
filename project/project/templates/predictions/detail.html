@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}Analysis #{{ prediction.id }} - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h3 class="fw-bold mb-0">Soil Analysis #{{ prediction.id }}</h3>
+    <p class="text-muted small mb-0">{{ prediction.created_at|date:"F d, Y H:i" }} &middot; {{ prediction.get_mode_display }}{% if prediction.collection_method %} &middot; {{ prediction.collection_method }}{% endif %}</p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a href="{% url 'predictions:history' %}" class="btn btn-outline-secondary">Back to History</a>
+    <button type="button" id="askAiDetailBtn" class="btn btn-outline-primary"><i class="bi bi-soundwave me-1"></i>Ask AI about this result</button>
+    <a href="{% url 'predictions:pdf_report' prediction.id %}" class="btn btn-soil"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF</a>
+  </div>
+</div>
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="glass-card p-3 h-100">
+      {% if prediction.image %}
+        <div class="scan-frame result-scan-frame mb-3">
+          <img src="{{ prediction.image.url }}" alt="Soil sample analyzed in this result" class="img-fluid rounded">
+        </div>
+      {% endif %}
+      <h4 class="fw-bold text-success mb-1">{{ prediction.soil_type }}</h4>
+      <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+        <div class="small text-muted">Confidence: <strong>{{ prediction.confidence|floatformat:1 }}%</strong><br>Crop Soil Group: <strong>{{ prediction.crop_soil_type }}</strong></div>
+        <div class="gauge-wrap detail-gauge" role="img" aria-label="Prediction confidence {{ prediction.confidence|floatformat:1 }} percent">
+          <svg class="gauge-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <defs><linearGradient id="gaugeGrad"><stop offset="0%" stop-color="#c96e4e"/><stop offset="100%" stop-color="#7b9b66"/></linearGradient></defs>
+            <circle class="gauge-bg" cx="60" cy="60" r="50"></circle>
+            <circle id="detailConfidenceCircle" class="gauge-fg" cx="60" cy="60" r="50" data-confidence="{{ prediction.confidence }}"></circle>
+          </svg>
+          <div class="gauge-center"><strong>{{ prediction.confidence|floatformat:0 }}%</strong><span class="small text-muted">match</span></div>
+        </div>
+      </div>
+      <div class="row g-2 text-center small">
+        <div class="col-4"><div class="p-2 border rounded"><strong>N</strong><br>{{ prediction.nitrogen|floatformat:1 }}</div></div>
+        <div class="col-4"><div class="p-2 border rounded"><strong>P</strong><br>{{ prediction.phosphorus|floatformat:1 }}</div></div>
+        <div class="col-4"><div class="p-2 border rounded"><strong>K</strong><br>{{ prediction.potassium|floatformat:1 }}</div></div>
+        <div class="col-4"><div class="p-2 border rounded"><strong>pH</strong><br>{{ prediction.ph|floatformat:2 }}</div></div>
+        <div class="col-4"><div class="p-2 border rounded"><strong>Rain</strong><br>{{ prediction.rainfall|floatformat:0 }}mm</div></div>
+        <div class="col-4"><div class="p-2 border rounded"><strong>Temp</strong><br>{{ prediction.temperature|floatformat:1 }}C</div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="glass-card p-4 h-100">
+      <h5 class="fw-bold mb-3">Top 3 Crops &amp; Agronomic Plan</h5>
+      {% for item in prediction.top_crops %}
+        <div class="p-3 border rounded mb-2">
+          <div class="d-flex justify-content-between align-items-center gap-2">
+            <div>
+              <strong>#{{ forloop.counter }} {{ item.crop }}</strong>
+              <span class="small text-muted ms-2">{{ item.season }}</span>
+            </div>
+            <span class="badge bg-grad-green">{{ item.score }}%</span>
+          </div>
+          <div class="progress mt-2" role="progressbar" aria-label="{{ item.crop }} suitability" aria-valuenow="{{ item.score }}" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-bar bg-grad-green" style="width:{{ item.score }}%"></div>
+          </div>
+        </div>
+      {% endfor %}
+
+      <div class="row g-2 mt-3 small">
+        <div class="col-12"><div class="border rounded p-3"><strong><i class="bi bi-bezier2 text-success me-1"></i>Fertilizer</strong><p class="mb-0 mt-1">{{ prediction.advisory.fertilizer }}</p></div></div>
+        <div class="col-md-6"><div class="border rounded p-3"><strong><i class="bi bi-droplet text-info me-1"></i>Irrigation</strong><p class="mb-0 mt-1">{{ prediction.advisory.irrigation }}</p></div></div>
+        <div class="col-md-6"><div class="border rounded p-3"><strong><i class="bi bi-sun text-warning me-1"></i>Season</strong><p class="mb-0 mt-1">{{ prediction.advisory.season }}</p></div></div>
+      </div>
+
+      {% url 'predictions:ai_advice' prediction.id as detail_ai_url %}
+      {% include "predictions/_ai_advice_panel.html" with panel_id="detailAiAdvicePanel" ai_advice_url=detail_ai_url ai_advisory=ai_advisory %}
+    </div>
+  </div>
+</div>
+
+{% if prediction.fingerprint.dominant_colors %}
+<div class="row g-4">
+  <div class="col-lg-3">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3">Dominant Colors</h6>
+      {% for c in prediction.fingerprint.dominant_colors %}
+        <div class="swatch-pill mb-2">
+          <span class="swatch-box" style="background:{{ c.hex }}"></span>
+          <div class="small">
+            <div class="fw-semibold">{{ c.label }}</div>
+            <div class="text-muted">{{ c.hex }} &middot; {{ c.percentage }}%</div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3">Class Probabilities</h6>
+      <div class="donut-chart-box">
+        <canvas id="detailDonutChart"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-2">Soil Fingerprint Radar</h6>
+      <div class="radar-chart-box">
+        <canvas id="detailRadarChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const fp = {{ fingerprint_json|safe }};
+  const isDark = document.documentElement.getAttribute("data-bs-theme") === "dark";
+  const txtCol = isDark ? "#e2efe5" : "#223326";
+  const gridCol = isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.12)";
+
+  const detailDonutCanvas = document.getElementById("detailDonutChart");
+  if (fp && fp.class_probabilities && detailDonutCanvas) {
+    new Chart(detailDonutCanvas, {
+      type: "doughnut",
+      data: {
+        labels: Object.keys(fp.class_probabilities),
+        datasets: [{
+          data: Object.values(fp.class_probabilities),
+          backgroundColor: ["#2e7d32", "#0288d1", "#f57c00", "#fbc02d", "#7b1fa2", "#795548", "#26a69a"]
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: { legend: { position: "bottom", labels: { color: txtCol, boxWidth: 12 } } }
+      }
+    });
+  }
+  const detailRadarCanvas = document.getElementById("detailRadarChart");
+  if (fp && fp.radar && detailRadarCanvas) {
+    const wrappedLabels = (fp.radar.labels || []).map((lbl) => {
+      const w = String(lbl).trim().split(/\s+/);
+      if (w.length <= 1) return lbl;
+      const mid = Math.ceil(w.length / 2);
+      return [w.slice(0, mid).join(" "), w.slice(mid).join(" ")];
+    });
+    new Chart(detailRadarCanvas, {
+      type: "radar",
+      data: {
+        labels: wrappedLabels,
+        datasets: [{
+          label: "Soil Fingerprint",
+          data: fp.radar.scores,
+          backgroundColor: "rgba(2,136,209,0.22)",
+          borderColor: "#0288d1",
+          pointBackgroundColor: ["#2e7d32", "#795548", "#f57c00", "#fbc02d", "#7b1fa2", "#0288d1"]
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        layout: { padding: { top: 24, right: 32, bottom: 24, left: 32 } },
+        plugins: { legend: { display: false } },
+        scales: {
+          r: {
+            min: 0,
+            max: 100,
+            grid: { color: gridCol },
+            angleLines: { color: gridCol },
+            pointLabels: { color: txtCol, font: { size: 10, weight: "600" }, padding: 8 },
+            ticks: { showLabelBackdrop: false, color: txtCol, stepSize: 25, font: { size: 10 } }
+          }
+        }
+      }
+    });
+  }
+
+  const confidenceCircle = document.getElementById("detailConfidenceCircle");
+  if (confidenceCircle) {
+    const circumference = 2 * Math.PI * 50;
+    const confidence = Math.max(0, Math.min(100, Number(confidenceCircle.dataset.confidence || 0)));
+    confidenceCircle.style.strokeDasharray = circumference;
+    confidenceCircle.style.strokeDashoffset = circumference * (1 - confidence / 100);
+  }
+
+  document.getElementById("askAiDetailBtn")?.addEventListener("click", () => {
+    window.openSoilPrintAssistantWithPrompt?.(
+      "Explain my {{ prediction.soil_type }} ({{ prediction.confidence|floatformat:1 }}%) result and crop plan for {{ prediction.recommended_crop }}.",
+      "{{ prediction.soil_type }} -> {{ prediction.recommended_crop }}"
+    );
+  });
+
+  window.SoilPrintAiAdvice?.bind(
+    document.getElementById("detailAiAdvicePanel"),
+    () => "{% url 'predictions:ai_advice' prediction.id %}"
+  );
+</script>
+{% endblock %}

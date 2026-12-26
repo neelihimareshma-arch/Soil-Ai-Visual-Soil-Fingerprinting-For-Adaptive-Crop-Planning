@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ ds_file.original_filename }} - Dataset File Viewer{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h4 class="fw-bold mb-1">
+      {% if ds_file.file_kind == 'PDF' %}
+        <i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i>
+      {% elif ds_file.file_kind == 'WORD' %}
+        <i class="bi bi-file-earmark-word-fill text-primary me-2"></i>
+      {% else %}
+        <i class="bi bi-image text-success me-2"></i>
+      {% endif %}
+      {{ ds_file.original_filename }}
+    </h4>
+    <div class="small text-muted">
+      Dataset: <strong>{{ dataset.name }}</strong> &middot; Class: <strong>{{ ds_file.class_name }}</strong> &middot; {{ ds_file.size_display }}
+      {% if ds_file.width %} &middot; {{ ds_file.width }}×{{ ds_file.height }}px{% endif %}
+    </div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'adminpanel:dataset_detail' dataset.id %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Back</a>
+    <a href="{% url 'adminpanel:dataset_file_serve' ds_file.id %}?download=1" class="btn btn-sm btn-soil"><i class="bi bi-download me-1"></i>Download</a>
+    <form method="post" action="{% url 'adminpanel:dataset_delete_file' ds_file.id %}" onsubmit="return confirm('Delete this file permanently?');">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1"></i>Delete</button>
+    </form>
+  </div>
+</div>
+
+<div class="card-soil p-4">
+  {% if preview.kind == 'image' %}
+    <div class="text-center">
+      <img src="{% url 'adminpanel:dataset_file_serve' ds_file.id %}" alt="{{ ds_file.original_filename }}" class="img-fluid rounded border shadow-sm" style="max-height: 620px;">
+    </div>
+  {% elif preview.kind == 'pdf' %}
+    <div class="border rounded overflow-hidden" style="height: 700px;">
+      <iframe src="{% url 'adminpanel:dataset_file_serve' ds_file.id %}" title="{{ ds_file.original_filename }}" width="100%" height="100%" style="border: 0;"></iframe>
+    </div>
+  {% else %}
+    <h5 class="fw-bold mb-3">Extracted Word Preview</h5>
+    {% if preview.paragraphs %}
+      <div class="p-3 rounded bg-body-tertiary mb-4">
+        {% for para in preview.paragraphs %}
+          <p class="mb-2">{{ para }}</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% for tbl in preview.tables %}
+      <div class="table-responsive mb-3">
+        <table class="table table-sm table-bordered align-middle">
+          <tbody>
+            {% for row in tbl %}
+              <tr class="{% if forloop.first %}table-light fw-semibold{% endif %}">
+                {% for cell in row %}<td>{{ cell }}</td>{% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endfor %}
+  {% endif %}
+</div>
+{% endblock %}

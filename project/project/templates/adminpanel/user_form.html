@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - SoilPrint Admin{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+  <div class="col-md-7">
+    <div class="card-soil p-4">
+      <h4 class="fw-bold mb-3">{{ title }}</h4>
+      <form method="post" data-loading>
+        {% csrf_token %}
+        <div class="row g-3">
+          {% for field in form %}
+            {% if field.name == 'is_active' %}
+              <div class="col-12">
+                <div class="form-check">
+                  {{ field }}
+                  <label class="form-check-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                </div>
+              </div>
+            {% else %}
+              <div class="col-md-6">
+                <label class="form-label fw-semibold small" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                {{ field }}
+                {% if field.help_text %}<div class="form-text">{{ field.help_text }}</div>{% endif %}
+                {% if field.errors %}<div class="text-danger small">{{ field.errors|striptags }}</div>{% endif %}
+              </div>
+            {% endif %}
+          {% endfor %}
+        </div>
+        <div class="d-flex gap-2 mt-4">
+          <button type="submit" class="btn btn-soil">Save User</button>
+          {% if target_user %}
+            <a href="{% url 'adminpanel:user_reset_password' target_user.id %}" class="btn btn-outline-info">Reset Password</a>
+          {% endif %}
+          <a href="{% url 'adminpanel:users_list' %}" class="btn btn-outline-secondary">Cancel</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

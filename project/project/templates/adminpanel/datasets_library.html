@@ -1,0 +1,469 @@
+{% extends "base.html" %}
+{% block title %}Datasets Library - SoilPrint Admin{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h3 class="fw-bold mb-1"><i class="bi bi-folder2-open text-success me-2"></i>Datasets Library</h3>
+    <div class="small text-muted">Upload dataset folders, .zip archives, or PDF/Word documents for storage and browsing only (no model training).</div>
+  </div>
+</div>
+
+{% if upload_report %}
+<div class="card-soil p-4 mb-4 border-start border-4 border-success">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h5 class="fw-bold mb-0"><i class="bi bi-clipboard2-check text-success me-2"></i>Upload Report — {{ upload_report.dataset_name }}</h5>
+    {% if upload_report.dataset_id %}
+      <a href="{% url 'adminpanel:dataset_detail' upload_report.dataset_id %}" class="btn btn-sm btn-soil">Browse Dataset</a>
+    {% endif %}
+  </div>
+  <div class="small mb-2">
+    Accepted: <strong class="text-success">{{ upload_report.added_count }}</strong> |
+    Skipped: <strong class="text-warning">{{ upload_report.skipped_count }}</strong>
+  </div>
+  {% if upload_report.class_counts %}
+    <div class="d-flex flex-wrap gap-2 mb-2">
+      {% for cls, cnt in upload_report.class_counts.items %}
+        <span class="badge text-bg-light border text-dark">{{ cls }}: {{ cnt }}</span>
+      {% endfor %}
+    </div>
+  {% endif %}
+  {% if upload_report.skipped %}
+    <div class="table-responsive" style="max-height: 160px;">
+      <table class="table table-sm table-striped small mb-0">
+        <thead><tr><th>Skipped File</th><th>Reason</th></tr></thead>
+        <tbody>
+          {% for item in upload_report.skipped %}
+            <tr><td>{{ item.file }}</td><td>{{ item.reason }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+</div>
+{% endif %}
+
+<!-- Upload Panel (Chunked Folder / Drag-and-Drop / ZIP / PDF-DOC-DOCX) -->
+<div class="card-soil p-4 mb-4">
+  <h5 class="fw-bold mb-3"><i class="bi bi-cloud-arrow-up text-success me-2"></i>Upload New Dataset</h5>
+
+  <form id="datasetUploadForm" method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <label class="form-label small fw-semibold">Dataset Name</label>
+        <input type="text" name="dataset_name" id="dsNameInput" class="form-control" placeholder="e.g. Kharif_Soil_2026" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Source</label>
+        <select name="source" id="dsSourceInput" class="form-select">
+          {% for val, lbl in source_choices %}
+            <option value="{{ val }}">{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label small fw-semibold">Document Category (for PDF/Word)</label>
+        <select name="doc_category" id="dsDocCategory" class="form-select">
+          {% for val, lbl in doc_categories %}
+            <option value="{{ val }}">{{ lbl }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label small fw-semibold">Notes (optional)</label>
+        <input type="text" name="notes" id="dsNotesInput" class="form-control" placeholder="Optional">
+      </div>
+    </div>
+
+    <div id="folderDropZone" class="border border-2 border-dashed rounded-3 p-4 text-center mb-3 bg-light-subtle">
+      <i class="bi bi-folder-plus fs-1 text-success"></i>
+      <div class="fw-semibold mt-1">Drag &amp; drop an entire folder, .zip archive, or multiple files here</div>
+      <div class="small text-muted mb-3">
+        Supports class subfolders (e.g. <code>Black/</code>, <code>Red/</code>, <code>Alluvial/</code>). Allowed types: <code>.jpg</code>, <code>.jpeg</code>, <code>.png</code>, <code>.webp</code>, <code>.pdf</code>, <code>.doc</code>, <code>.docx</code>.
+      </div>
+
+      <div class="d-flex flex-wrap justify-content-center gap-2">
+        <label class="btn btn-outline-success btn-sm fw-semibold mb-0" style="cursor: pointer;">
+          <i class="bi bi-folder2 me-1"></i>Choose Folder
+          <input type="file" id="folderPickerInput" name="files" webkitdirectory multiple class="d-none">
+        </label>
+        <label class="btn btn-outline-primary btn-sm fw-semibold mb-0" style="cursor: pointer;">
+          <i class="bi bi-file-earmark-text me-1"></i>Choose PDF / Word / Images
+          <input type="file" id="multiDocPickerInput" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx" multiple class="d-none">
+        </label>
+        <label class="btn btn-outline-secondary btn-sm fw-semibold mb-0" style="cursor: pointer;">
+          <i class="bi bi-file-earmark-zip me-1"></i>Choose .ZIP Archive
+          <input type="file" id="zipPickerInput" name="dataset_zip" accept=".zip" class="d-none">
+        </label>
+      </div>
+      <div id="queuedSummary" class="small fw-semibold text-success mt-3">No files selected yet.</div>
+    </div>
+
+    <!-- Live Chunked Upload Progress -->
+    <div id="uploadProgressWrap" class="d-none mb-3 p-3 rounded border bg-body-tertiary">
+      <div class="d-flex justify-content-between align-items-center small fw-semibold mb-1">
+        <span id="uploadProgressText">Preparing upload...</span>
+        <button type="button" id="cancelUploadBtn" class="btn btn-sm btn-outline-danger py-0">
+          <i class="bi bi-x-circle me-1"></i>Cancel
+        </button>
+      </div>
+      <div class="progress" style="height: 12px;">
+        <div id="uploadProgressBar" class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%;"></div>
+      </div>
+    </div>
+
+    <div id="ajaxUploadReport" class="d-none mb-3"></div>
+
+    <div class="text-end">
+      <button type="submit" id="startUploadBtn" class="btn btn-soil fw-semibold px-4">
+        <i class="bi bi-upload me-1"></i>Upload Dataset
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Datasets List -->
+<div class="card-soil p-4 mb-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <h5 class="fw-bold mb-0"><i class="bi bi-collection text-primary me-2"></i>Stored Datasets</h5>
+    <form method="get" class="d-flex flex-wrap gap-2">
+      <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" style="width: 240px;" placeholder="Search dataset, class, filename, doc text...">
+      <select name="source" class="form-select form-select-sm" style="width: auto;">
+        <option value="">All Sources</option>
+        {% for val, lbl in source_choices %}
+          <option value="{{ val }}" {% if val == source_filter %}selected{% endif %}>{{ lbl }}</option>
+        {% endfor %}
+      </select>
+      <button type="submit" class="btn btn-sm btn-soil">Search</button>
+      {% if q or source_filter %}
+        <a href="{% url 'adminpanel:datasets' %}" class="btn btn-sm btn-outline-secondary">Reset</a>
+      {% endif %}
+    </form>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Dataset Name</th>
+          <th>Source</th>
+          <th>Classes</th>
+          <th>Files</th>
+          <th>Size</th>
+          <th>Uploaded By</th>
+          <th>Date</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for ds in datasets %}
+          <tr>
+            <td>
+              <a href="{% url 'adminpanel:dataset_detail' ds.id %}" class="fw-bold text-decoration-none">{{ ds.name }}</a>
+              {% if ds.notes %}<div class="small text-muted">{{ ds.notes }}</div>{% endif %}
+            </td>
+            <td><span class="badge text-bg-light border text-dark">{{ ds.source }}</span></td>
+            <td>
+              <div class="d-flex flex-wrap gap-1">
+                {% for cls, cnt in ds.class_counts.items %}
+                  <span class="badge text-bg-secondary">{{ cls }}: {{ cnt }}</span>
+                {% empty %}
+                  <span class="small text-muted">-</span>
+                {% endfor %}
+              </div>
+            </td>
+            <td><span class="badge text-bg-success">{{ ds.total_files }}</span></td>
+            <td class="small">{{ ds.size_display }}</td>
+            <td class="small">{{ ds.uploaded_by.username|default:"-" }}</td>
+            <td class="small text-muted">{{ ds.created_at|date:"M d, Y H:i" }}</td>
+            <td class="text-end text-nowrap">
+              <a href="{% url 'adminpanel:dataset_detail' ds.id %}" class="btn btn-sm btn-outline-primary"><i class="bi bi-folder2-open me-1"></i>Browse</a>
+              <form method="post" action="{% url 'adminpanel:dataset_delete' ds.id %}" class="d-inline" onsubmit="return confirm('Delete entire dataset {{ ds.name|escapejs }} and all stored files?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i></button>
+              </form>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="8" class="text-center text-muted py-4">No datasets uploaded yet. Choose a folder, .zip, or PDF/Word files above.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Activity Log -->
+<div class="card-soil p-4">
+  <h5 class="fw-bold mb-3"><i class="bi bi-journal-check text-warning me-2"></i>Dataset Activity Log</h5>
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0">
+      <thead><tr><th>When</th><th>Admin</th><th>Action</th><th>Dataset</th><th>Target</th><th>Details</th></tr></thead>
+      <tbody>
+        {% for log in activity_logs %}
+          <tr>
+            <td class="small text-muted">{{ log.created_at|date:"M d, Y H:i" }}</td>
+            <td class="small fw-semibold">{{ log.user.username|default:"-" }}</td>
+            <td><span class="badge text-bg-light border text-dark">{{ log.get_action_display }}</span></td>
+            <td class="small fw-semibold">{{ log.dataset_name }}</td>
+            <td class="small">{{ log.target_name }}</td>
+            <td class="small text-muted">{{ log.details }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6" class="text-center text-muted py-3">No dataset activity logged yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const form = document.getElementById("datasetUploadForm");
+  const dropZone = document.getElementById("folderDropZone");
+  const folderInput = document.getElementById("folderPickerInput");
+  const multiDocInput = document.getElementById("multiDocPickerInput");
+  const zipInput = document.getElementById("zipPickerInput");
+  const queuedSummary = document.getElementById("queuedSummary");
+  const progressWrap = document.getElementById("uploadProgressWrap");
+  const progressBar = document.getElementById("uploadProgressBar");
+  const progressText = document.getElementById("uploadProgressText");
+  const cancelBtn = document.getElementById("cancelUploadBtn");
+  const reportEl = document.getElementById("ajaxUploadReport");
+
+  let queuedEntries = []; // { file: File, relPath: string }
+  let selectedZip = null;
+  let activeAbortCtrl = null;
+  let activeXhr = null;
+
+  function updateQueueText() {
+    if (selectedZip) {
+      queuedSummary.textContent = `ZIP Archive selected: ${selectedZip.name} (${(selectedZip.size / (1024 * 1024)).toFixed(2)} MB)`;
+    } else if (queuedEntries.length) {
+      queuedSummary.textContent = `${queuedEntries.length} file(s) queued for chunked upload.`;
+    } else {
+      queuedSummary.textContent = "No files selected yet.";
+    }
+  }
+
+  folderInput?.addEventListener("change", () => {
+    selectedZip = null;
+    if (zipInput) zipInput.value = "";
+    queuedEntries = Array.from(folderInput.files || []).map(f => ({
+      file: f,
+      relPath: f.webkitRelativePath || f.name
+    }));
+    updateQueueText();
+  });
+
+  multiDocInput?.addEventListener("change", () => {
+    selectedZip = null;
+    if (zipInput) zipInput.value = "";
+    queuedEntries = Array.from(multiDocInput.files || []).map(f => ({
+      file: f,
+      relPath: f.name
+    }));
+    updateQueueText();
+  });
+
+  zipInput?.addEventListener("change", () => {
+    queuedEntries = [];
+    selectedZip = zipInput.files && zipInput.files[0] ? zipInput.files[0] : null;
+    updateQueueText();
+  });
+
+  async function readAllEntries(dirReader) {
+    const out = [];
+    while (true) {
+      const batch = await new Promise((res, rej) => dirReader.readEntries(res, rej));
+      if (!batch.length) break;
+      out.push(...batch);
+    }
+    return out;
+  }
+
+  async function traverseEntry(entry, prefix = "") {
+    if (!entry) return;
+    if (entry.isFile) {
+      const f = await new Promise((res, rej) => entry.file(res, rej));
+      queuedEntries.push({ file: f, relPath: prefix + f.name });
+    } else if (entry.isDirectory) {
+      const children = await readAllEntries(entry.createReader());
+      for (const child of children) {
+        await traverseEntry(child, prefix + entry.name + "/");
+      }
+    }
+  }
+
+  if (dropZone) {
+    ["dragenter", "dragover"].forEach(evt => {
+      dropZone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropZone.classList.add("border-success", "bg-success-subtle");
+      });
+    });
+    ["dragleave", "drop"].forEach(evt => {
+      dropZone.addEventListener(evt, e => {
+        e.preventDefault();
+        dropZone.classList.remove("border-success", "bg-success-subtle");
+      });
+    });
+    dropZone.addEventListener("drop", async e => {
+      const items = Array.from(e.dataTransfer?.items || []);
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (files.length === 1 && files[0].name.toLowerCase().endsWith(".zip")) {
+        queuedEntries = [];
+        selectedZip = files[0];
+        const dt = new DataTransfer();
+        dt.items.add(files[0]);
+        if (zipInput) zipInput.files = dt.files;
+        updateQueueText();
+        return;
+      }
+      selectedZip = null;
+      queuedEntries = [];
+      for (const item of items) {
+        const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+        if (entry) {
+          await traverseEntry(entry, "");
+        } else if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) queuedEntries.push({ file: f, relPath: f.name });
+        }
+      }
+      updateQueueText();
+    });
+  }
+
+  cancelBtn?.addEventListener("click", () => {
+    if (activeAbortCtrl) activeAbortCtrl.abort();
+    if (activeXhr) activeXhr.abort();
+  });
+
+  form?.addEventListener("submit", async e => {
+    // Allow chunked upload for queued folder/multi-files; use XHR progress for zip
+    if (selectedZip) {
+      e.preventDefault();
+      progressWrap.classList.remove("d-none");
+      progressBar.style.width = "10%";
+      progressText.textContent = `Uploading ZIP: ${selectedZip.name}...`;
+
+      const fd = new FormData(form);
+      activeXhr = new XMLHttpRequest();
+      activeXhr.open("POST", "{% url 'adminpanel:datasets' %}");
+      activeXhr.upload.onprogress = ev => {
+        if (ev.lengthComputable) {
+          const pct = Math.round((ev.loaded / ev.total) * 100);
+          progressBar.style.width = pct + "%";
+          progressText.textContent = `Uploading ZIP (${pct}%)...`;
+        }
+      };
+      activeXhr.onload = () => {
+        window.location.href = "{% url 'adminpanel:datasets' %}";
+      };
+      activeXhr.onabort = () => {
+        progressText.textContent = "Upload cancelled.";
+      };
+      activeXhr.send(fd);
+      return;
+    }
+
+    if (!queuedEntries.length) {
+      e.preventDefault();
+      alert("Please choose a folder, PDF/Word files, or a .zip archive first.");
+      return;
+    }
+
+    e.preventDefault();
+    const csrfToken = form.querySelector("[name=csrfmiddlewaretoken]").value;
+    const dsName = document.getElementById("dsNameInput").value.trim() || "Uploaded_Dataset";
+    const dsSource = document.getElementById("dsSourceInput").value;
+    const dsCategory = document.getElementById("dsDocCategory").value;
+    const dsNotes = document.getElementById("dsNotesInput").value;
+
+    progressWrap.classList.remove("d-none");
+    reportEl.classList.add("d-none");
+    progressBar.style.width = "5%";
+    progressText.textContent = `Creating dataset '${dsName}'...`;
+
+    activeAbortCtrl = new AbortController();
+    let dsId = null;
+    let totalAdded = 0;
+    let totalSkipped = 0;
+    const skippedItems = [];
+    let cancelled = false;
+
+    try {
+      const initFd = new FormData();
+      initFd.append("dataset_name", dsName);
+      initFd.append("source", dsSource);
+      initFd.append("notes", dsNotes);
+      const initResp = await fetch("{% url 'adminpanel:dataset_upload_init' %}", {
+        method: "POST",
+        headers: { "X-CSRFToken": csrfToken },
+        body: initFd,
+        signal: activeAbortCtrl.signal
+      });
+      const initData = await initResp.json();
+      dsId = initData.dataset_id;
+
+      const BATCH_SIZE = 20;
+      const total = queuedEntries.length;
+      for (let i = 0; i < total; i += BATCH_SIZE) {
+        const slice = queuedEntries.slice(i, i + BATCH_SIZE);
+        const chunkFd = new FormData();
+        chunkFd.append("doc_category", dsCategory);
+        for (const entry of slice) {
+          chunkFd.append("files", entry.file, entry.file.name);
+          chunkFd.append("rel_paths", entry.relPath);
+        }
+        const resp = await fetch(`/adminpanel/datasets/upload/${dsId}/chunk/`, {
+          method: "POST",
+          headers: { "X-CSRFToken": csrfToken },
+          body: chunkFd,
+          signal: activeAbortCtrl.signal
+        });
+        const resData = await resp.json();
+        totalAdded += resData.added_count || 0;
+        totalSkipped += resData.skipped_count || 0;
+        if (Array.isArray(resData.skipped)) {
+          skippedItems.push(...resData.skipped);
+        }
+        const done = Math.min(total, i + slice.length);
+        const pct = Math.round((done / total) * 100);
+        progressBar.style.width = pct + "%";
+        progressText.textContent = `Uploaded ${done} / ${total} files (Accepted: ${totalAdded}, Skipped: ${totalSkipped})`;
+      }
+    } catch (err) {
+      cancelled = (err.name === "AbortError");
+    }
+
+    if (dsId) {
+      const finFd = new FormData();
+      finFd.append("cancelled", cancelled ? "1" : "0");
+      finFd.append("skipped_count", String(totalSkipped));
+      const finResp = await fetch(`/adminpanel/datasets/upload/${dsId}/finish/`, {
+        method: "POST",
+        headers: { "X-CSRFToken": csrfToken },
+        body: finFd
+      });
+      const finData = await finResp.json();
+      if (finData.ok) {
+        const skipHtml = skippedItems.slice(0, 20).map(s => `<li><code>${s.file}</code> — ${s.reason}</li>`).join("");
+        reportEl.innerHTML = `
+          <div class="alert alert-success">
+            <strong>Upload Complete:</strong> ${totalAdded} file(s) saved, ${totalSkipped} skipped.
+            <a href="${finData.detail_url}" class="btn btn-sm btn-soil ms-2">Browse Dataset</a>
+            ${skipHtml ? `<ul class="small mt-2 mb-0">${skipHtml}</ul>` : ""}
+          </div>`;
+        reportEl.classList.remove("d-none");
+        setTimeout(() => { window.location.href = finData.detail_url; }, 1200);
+      } else {
+        reportEl.innerHTML = `<div class="alert alert-warning">${finData.message}</div>`;
+        reportEl.classList.remove("d-none");
+      }
+    }
+  });
+</script>
+{% endblock %}

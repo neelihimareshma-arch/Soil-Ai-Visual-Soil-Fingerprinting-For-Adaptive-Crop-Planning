@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}{{ dataset.name }} - Dataset Browser{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h3 class="fw-bold mb-1"><i class="bi bi-folder2-open text-success me-2"></i>{{ dataset.name }}</h3>
+    <div class="small text-muted">
+      Source: <strong>{{ dataset.source }}</strong> &middot;
+      Files: <strong>{{ dataset.total_files }}</strong> &middot;
+      Total Size: <strong>{{ dataset.size_display }}</strong> &middot;
+      Uploaded: {{ dataset.created_at|date:"M d, Y H:i" }} by {{ dataset.uploaded_by.username|default:"-" }}
+    </div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{% url 'adminpanel:datasets' %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>All Datasets</a>
+    <form method="post" action="{% url 'adminpanel:dataset_delete' dataset.id %}" class="d-inline" onsubmit="return confirm('Delete entire dataset {{ dataset.name|escapejs }} and all files?');">
+      {% csrf_token %}
+      <button type="submit" class="btn btn-sm btn-outline-danger"><i class="bi bi-trash me-1"></i>Delete Dataset</button>
+    </form>
+  </div>
+</div>
+
+{% if imbalance_warning %}
+<div class="alert alert-warning d-flex align-items-center gap-2 mb-3">
+  <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+  <div><strong>Class Imbalance Warning:</strong> {{ imbalance_warning }}</div>
+</div>
+{% endif %}
+
+<div class="row g-4 mb-4">
+  <div class="col-lg-4">
+    <div class="card-soil p-4 h-100">
+      <h5 class="fw-bold mb-3"><i class="bi bi-pie-chart-fill text-primary me-2"></i>Class Distribution</h5>
+      <div style="height: 220px; position: relative;">
+        <canvas id="dsClassDistChart"></canvas>
+      </div>
+      <div class="mt-3">
+        <div class="small fw-semibold text-muted mb-2">Class Folders</div>
+        <div class="d-flex flex-column gap-2">
+          {% for c in classes %}
+            <div class="d-flex justify-content-between align-items-center border-bottom pb-1">
+              <a href="?class={{ c.name }}" class="small fw-semibold text-decoration-none {% if c.name == selected_class %}text-success{% endif %}">
+                <i class="bi bi-folder-fill text-warning me-1"></i>{{ c.name }}
+                <span class="badge text-bg-light border text-dark ms-1">{{ c.count }}</span>
+              </a>
+              <form method="post" action="{% url 'adminpanel:dataset_delete_class' dataset.id c.name %}" onsubmit="return confirm('Delete class {{ c.name|escapejs }} and its {{ c.count }} files?');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="Delete class"><i class="bi bi-trash"></i></button>
+              </form>
+            </div>
+          {% empty %}
+            <span class="small text-muted">No classes left.</span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-8">
+    <div class="card-soil p-4 h-100">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+        <div class="d-flex flex-wrap gap-1">
+          <a href="{% url 'adminpanel:dataset_detail' dataset.id %}" class="btn btn-sm {% if not selected_class %}btn-soil{% else %}btn-outline-secondary{% endif %}">All Classes</a>
+          {% for c in classes %}
+            <a href="?class={{ c.name }}{% if q %}&q={{ q }}{% endif %}{% if kind_filter %}&kind={{ kind_filter }}{% endif %}"
+               class="btn btn-sm {% if c.name == selected_class %}btn-soil{% else %}btn-outline-success{% endif %}">
+              {{ c.name }} ({{ c.count }})
+            </a>
+          {% endfor %}
+        </div>
+
+        <form method="get" class="d-flex gap-2">
+          {% if selected_class %}<input type="hidden" name="class" value="{{ selected_class }}">{% endif %}
+          <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Search file or text...">
+          <select name="kind" class="form-select form-select-sm" style="width: auto;">
+            <option value="">All Types</option>
+            <option value="IMAGE" {% if kind_filter == 'IMAGE' %}selected{% endif %}>Images</option>
+            <option value="PDF" {% if kind_filter == 'PDF' %}selected{% endif %}>PDF</option>
+            <option value="WORD" {% if kind_filter == 'WORD' %}selected{% endif %}>Word</option>
+          </select>
+          <button type="submit" class="btn btn-sm btn-soil">Filter</button>
+        </form>
+      </div>
+
+      <div class="row g-3">
+        {% for f in page_obj %}
+          <div class="col-6 col-md-4 col-xl-3">
+            <div class="border rounded-3 p-2 h-100 d-flex flex-column justify-content-between">
+              <div>
+                {% if f.file_kind == 'IMAGE' %}
+                  <a href="{% url 'adminpanel:dataset_file_preview' f.id %}">
+                    <img src="{% url 'adminpanel:dataset_file_serve' f.id %}" loading="lazy" alt="{{ f.original_filename }}"
+                         class="rounded w-100 mb-2" style="height: 110px; object-fit: cover;">
+                  </a>
+                {% elif f.file_kind == 'PDF' %}
+                  <a href="{% url 'adminpanel:dataset_file_preview' f.id %}" class="d-flex align-items-center justify-content-center bg-light-subtle rounded mb-2 text-decoration-none" style="height: 110px;">
+                    <i class="bi bi-file-earmark-pdf-fill text-danger display-4"></i>
+                  </a>
+                {% else %}
+                  <a href="{% url 'adminpanel:dataset_file_preview' f.id %}" class="d-flex align-items-center justify-content-center bg-light-subtle rounded mb-2 text-decoration-none" style="height: 110px;">
+                    <i class="bi bi-file-earmark-word-fill text-primary display-4"></i>
+                  </a>
+                {% endif %}
+                <div class="small fw-semibold text-truncate" title="{{ f.original_filename }}">{{ f.original_filename }}</div>
+                <div class="small text-muted">{{ f.class_name }} &middot; {{ f.size_display }}</div>
+              </div>
+              <div class="d-flex justify-content-between align-items-center mt-2 pt-1 border-top">
+                <a href="{% url 'adminpanel:dataset_file_preview' f.id %}" class="btn btn-sm btn-outline-primary py-0 px-2" title="View"><i class="bi bi-eye"></i></a>
+                <a href="{% url 'adminpanel:dataset_file_serve' f.id %}?download=1" class="btn btn-sm btn-outline-success py-0 px-2" title="Download"><i class="bi bi-download"></i></a>
+                <form method="post" action="{% url 'adminpanel:dataset_delete_file' f.id %}" onsubmit="return confirm('Delete {{ f.original_filename|escapejs }}?');">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Delete"><i class="bi bi-trash"></i></button>
+                </form>
+              </div>
+            </div>
+          </div>
+        {% empty %}
+          <div class="col-12 text-center text-muted py-5">No matching files found in this dataset.</div>
+        {% endfor %}
+      </div>
+
+      {% if page_obj.has_other_pages %}
+        <nav class="mt-3">
+          <ul class="pagination pagination-sm mb-0">
+            {% if page_obj.has_previous %}
+              <li class="page-item"><a class="page-link" href="?class={{ selected_class }}&kind={{ kind_filter }}&q={{ q }}&page={{ page_obj.previous_page_number }}">Previous</a></li>
+            {% endif %}
+            <li class="page-item disabled"><span class="page-link">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span></li>
+            {% if page_obj.has_next %}
+              <li class="page-item"><a class="page-link" href="?class={{ selected_class }}&kind={{ kind_filter }}&q={{ q }}&page={{ page_obj.next_page_number }}">Next</a></li>
+            {% endif %}
+          </ul>
+        </nav>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const cData = {{ class_chart_json|safe }};
+  const el = document.getElementById("dsClassDistChart");
+  if (el && cData.labels && cData.labels.length) {
+    new Chart(el, {
+      type: "doughnut",
+      data: {
+        labels: cData.labels,
+        datasets: [{
+          data: cData.values,
+          backgroundColor: ["#2e7d32", "#0284c7", "#f57c00", "#7b1fa2", "#fbc02d", "#0d9488", "#dc2626"],
+          borderWidth: 2
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } } }
+    });
+  }
+</script>
+{% endblock %}

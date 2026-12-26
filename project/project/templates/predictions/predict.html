@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Manual Crop Prediction - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card-soil p-4">
+      <h4 class="fw-bold mb-1"><i class="bi bi-sliders text-success me-2"></i>Manual NPK &amp; Soil Prediction</h4>
+      <p class="text-muted small mb-2">Enter soil test lab values and local weather to predict optimal crops.</p>
+
+      <div class="d-flex flex-wrap justify-content-between align-items-center p-2 rounded bg-body-tertiary border mb-3 gap-2">
+        <span class="small fw-semibold"><i class="bi bi-broadcast text-primary me-1"></i>Auto-fill from ThingSpeak sensors</span>
+        {% if autofill_enabled %}
+          <a href="?autofill=0" class="btn btn-sm btn-success">ON (Click to turn off)</a>
+        {% else %}
+          <a href="?autofill=1" class="btn btn-sm btn-outline-primary">Enable Auto-fill</a>
+        {% endif %}
+      </div>
+      {% if sensor_note %}
+        <div class="small text-info mb-3">{{ sensor_note }}</div>
+      {% endif %}
+
+      <form method="post" data-loading>
+        {% csrf_token %}
+        <div class="row g-3">
+          {% for field in form %}
+            <div class="{% if field.name == 'soil_type' %}col-12{% else %}col-6{% endif %}">
+              <label class="form-label fw-semibold small" for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.errors %}<div class="text-danger small">{{ field.errors|striptags }}</div>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+        <button type="submit" class="btn btn-soil w-100 mt-4 py-2 fw-semibold">
+          <i class="bi bi-magic me-1"></i>Recommend Crops
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-7">
+    {% if prediction %}
+      <div class="card-soil p-4">
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+          <div>
+            <span class="badge text-bg-success mb-1">{{ prediction.soil_type }}</span>
+            <h3 class="fw-bold mb-0">Best Crop: {{ prediction.recommended_crop }}</h3>
+          </div>
+          <a href="{% url 'predictions:pdf_report' prediction.id %}" class="btn btn-outline-success">
+            <i class="bi bi-file-earmark-pdf me-1"></i>Download PDF Report
+          </a>
+        </div>
+
+        <h6 class="fw-bold text-muted text-uppercase small mt-3 mb-2">Top 3 Suitable Crops</h6>
+        {% for item in prediction.top_crops %}
+          <div class="p-3 rounded border mb-2">
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="fw-bold">#{{ forloop.counter }} {{ item.crop }}</span>
+              <span class="badge text-bg-success">{{ item.score }}% Match</span>
+            </div>
+            <div class="progress mb-2" style="height: 6px;">
+              <div class="progress-bar bg-success" style="width: {{ item.score }}%;"></div>
+            </div>
+            <div class="small text-muted"><strong>Season:</strong> {{ item.season }}</div>
+          </div>
+        {% endfor %}
+
+        <h6 class="fw-bold text-muted text-uppercase small mt-4 mb-2">Agronomic Plan</h6>
+        <div class="p-3 rounded bg-body-tertiary border small">
+          <p class="mb-2"><strong><i class="bi bi-droplet-half text-primary me-1"></i>Irrigation:</strong> {{ prediction.advisory.irrigation }}</p>
+          <p class="mb-2"><strong><i class="bi bi-bag-plus text-success me-1"></i>Fertilizer:</strong> {{ prediction.advisory.fertilizer }}</p>
+          <p class="mb-0"><strong><i class="bi bi-calendar-event text-warning me-1"></i>Sowing Season:</strong> {{ prediction.advisory.season }}</p>
+        </div>
+
+        {% url 'predictions:ai_advice' prediction.id as predict_ai_url %}
+        {% include "predictions/_ai_advice_panel.html" with panel_id="predictAiAdvicePanel" ai_advice_url=predict_ai_url ai_advisory=ai_advisory %}
+      </div>
+    {% else %}
+      <div class="card-soil p-5 text-center text-muted h-100 d-flex flex-column justify-content-center">
+        <i class="bi bi-flower2 display-3 text-success opacity-50 mb-3"></i>
+        <h5>Ready for Adaptive Crop Planning</h5>
+        <p class="small mb-0">Fill in Nitrogen, Phosphorus, Potassium, pH, Rainfall, Temperature, and Soil Type on the left to generate a crop recommendation.</p>
+      </div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+{% if prediction %}
+<script>
+  window.SoilPrintAiAdvice?.bind(
+    document.getElementById("predictAiAdvicePanel"),
+    () => "{% url 'predictions:ai_advice' prediction.id %}"
+  );
+</script>
+{% endif %}
+{% endblock %}

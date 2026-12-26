@@ -1,0 +1,235 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Visual Soil Detection - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="hero-gradient p-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm">
+  <div>
+    <h3 class="fw-bold mb-1"><i class="bi bi-camera me-2"></i>Visual Soil Detection &amp; Fingerprinting</h3>
+    <p class="small mb-0 opacity-75">Pipeline: <strong>1. Input</strong> &rarr; <strong>2. Fingerprint Features</strong> &rarr; <strong>3. Adaptive Crop Output</strong></p>
+  </div>
+  {% if not model_ready %}
+    <span class="badge text-bg-danger">Models Not Loaded</span>
+  {% else %}
+    <span class="badge bg-white text-success px-3 py-2"><i class="bi bi-cpu me-1"></i>MobileNetV2 + RandomForest Ready</span>
+  {% endif %}
+</div>
+
+<!-- STEP 1: INPUT + LIVE STEPPER -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div id="detectInputCard" class="glass-card p-4 h-100">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h5 class="fw-bold mb-0"><span class="badge bg-grad-sky me-2">1</span>Soil Image Input</h5>
+        <span data-cam-role="status-badge" class="badge rounded-pill px-3 py-1 bg-secondary-subtle text-secondary-emphasis d-inline-flex align-items-center gap-2">
+          <span data-cam-role="status-dot" class="cam-status-dot disconnected"></span>
+          <span data-cam-role="status-text">Disconnected</span>
+        </span>
+      </div>
+
+      <!-- Camera Source & Controls -->
+      <div class="p-3 rounded bg-body-tertiary border mb-3">
+        <div class="btn-group btn-group-sm w-100 mb-2" role="group" aria-label="Select camera source">
+          <input type="radio" class="btn-check" name="detect_cam_source" id="detectCamLaptop" value="laptop" data-cam-role="source-radio" checked>
+          <label class="btn btn-outline-success" for="detectCamLaptop"><i class="bi bi-laptop me-1"></i>Laptop Webcam</label>
+          <input type="radio" class="btn-check" name="detect_cam_source" id="detectCamIp" value="ip" data-cam-role="source-radio">
+          <label class="btn btn-outline-primary" for="detectCamIp"><i class="bi bi-phone me-1"></i>Mobile IP Webcam</label>
+        </div>
+
+        <div class="d-none mb-2" data-cam-role="ip-config">
+          <label class="form-label small fw-semibold mb-1" for="detectIpUrlInput">Phone IP Webcam URL</label>
+          <input
+            type="text"
+            id="detectIpUrlInput"
+            data-cam-role="ip-url"
+            class="form-control form-control-sm"
+            placeholder="{{ example_camera_url|default:'http://192.168.1.105:8080/video' }}"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <div class="form-text small">
+            Example: <code>{{ example_camera_url|default:'http://192.168.1.105:8080/video' }}</code>. Use one local Wi-Fi IPv4 address &amp; port (do not combine IPv4 and IPv6).
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" data-cam-role="start-btn" class="btn btn-sm btn-outline-primary"><i class="bi bi-play-circle me-1"></i>Start Camera</button>
+          <button type="button" data-cam-role="stop-btn" class="btn btn-sm btn-outline-danger" disabled><i class="bi bi-stop-circle me-1"></i>Stop Camera</button>
+          <button type="button" data-cam-role="capture-btn" class="btn btn-sm btn-success" disabled><i class="bi bi-camera-fill me-1"></i>Capture Soil Image</button>
+          <button type="button" data-cam-role="retake-btn" class="btn btn-sm btn-outline-warning d-none"><i class="bi bi-arrow-counterclockwise me-1"></i>Retake Image</button>
+        </div>
+
+        <div data-cam-role="error-box" class="alert alert-danger d-none mt-2 mb-0 py-2 small" role="alert">
+          <div class="fw-semibold" data-cam-role="error-text"></div>
+          <div class="mt-1" data-cam-role="error-hint"></div>
+        </div>
+        <div data-cam-role="warning-box" class="alert alert-warning d-none mt-2 mb-0 py-2 small" role="alert">
+          <span data-cam-role="warning-text"></span>
+        </div>
+      </div>
+
+      <div id="scanFrame" class="scan-frame mb-3">
+        <div id="previewPlaceholder" data-cam-role="live-placeholder" class="text-center text-muted p-4">
+          <i class="bi bi-cloud-arrow-up display-4 text-primary opacity-75"></i>
+          <div class="mt-2 fw-semibold">Upload a soil sample or capture via camera</div>
+          <div class="small" data-cam-role="placeholder-hint">Supported: JPG, PNG, WEBP (max 5 MB)</div>
+        </div>
+        <video id="webcamVideo" data-cam-role="laptop-video" autoplay playsinline muted class="d-none"></video>
+        <img id="ipLiveImg" data-cam-role="ip-live-img" alt="Mobile IP Webcam Live Preview" class="d-none">
+        <img id="soilPreviewImg" data-cam-role="captured-img" alt="Soil Preview" class="d-none">
+        <canvas id="webcamCanvas" data-cam-role="capture-canvas" class="d-none"></canvas>
+      </div>
+
+      <form id="detectForm" method="post" action="{% url 'predictions:detect' %}" enctype="multipart/form-data">
+        {% csrf_token %}
+        <input type="hidden" id="collectionMethodInput" name="collection_method" value="Image Upload">
+        <div class="mb-3">
+          <label class="form-label small fw-semibold mb-1" for="soilFileInput">Or Upload Soil Image File</label>
+          <input id="soilFileInput" name="image" type="file" accept="image/*" capture="environment" class="form-control">
+        </div>
+
+        <details class="mb-3">
+          <summary class="small fw-semibold text-primary" style="cursor:pointer;">Optional: Override NPK / pH / weather parameters</summary>
+          <div class="row g-2 mt-2">
+            <div class="col-4"><input type="number" step="0.1" name="nitrogen" class="form-control form-control-sm" placeholder="N (kg/ha)"></div>
+            <div class="col-4"><input type="number" step="0.1" name="phosphorus" class="form-control form-control-sm" placeholder="P (kg/ha)"></div>
+            <div class="col-4"><input type="number" step="0.1" name="potassium" class="form-control form-control-sm" placeholder="K (kg/ha)"></div>
+            <div class="col-4"><input type="number" step="0.1" name="ph" class="form-control form-control-sm" placeholder="pH"></div>
+            <div class="col-4"><input type="number" step="0.1" name="rainfall" class="form-control form-control-sm" placeholder="Rainfall (mm)"></div>
+            <div class="col-4"><input type="number" step="0.1" name="temperature" class="form-control form-control-sm" placeholder="Temp (C)"></div>
+          </div>
+        </details>
+
+        <button id="analyzeBtn" type="submit" class="btn btn-soil w-100 py-2 fw-semibold" disabled>
+          <i class="bi bi-upc-scan me-1"></i>Predict Soil Type &amp; Fingerprint
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="glass-card p-4 h-100 d-flex flex-column justify-content-between">
+      <div>
+        <h5 class="fw-bold mb-3"><i class="bi bi-activity text-primary me-2"></i>Real-Time Fingerprinting Progress</h5>
+        <div id="scanSteps" class="scan-steps">
+          <div class="step-item"><i class="bi bi-circle text-muted"></i> <span>1. Capturing &amp; Validating Soil Image</span></div>
+          <div class="step-item"><i class="bi bi-circle text-muted"></i> <span>2. Extracting Color, GLCM/LBP Texture &amp; CNN Embeddings</span></div>
+          <div class="step-item"><i class="bi bi-circle text-muted"></i> <span>3. Classifying Soil Type (MobileNetV2)</span></div>
+          <div class="step-item"><i class="bi bi-circle text-muted"></i> <span>4. Planning Adaptive Crops &amp; Advisory</span></div>
+        </div>
+      </div>
+      <div class="p-3 rounded bg-body-tertiary border small mt-3">
+        <i class="bi bi-lightbulb-fill text-warning me-1"></i>
+        Take a close-up photo of topsoil in natural daylight. After scanning, click <strong>Ask AI about this result</strong> for multilingual voice guidance!
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- LOADING MESSAGE WHILE ANALYZING -->
+<div id="resultSkeleton" class="d-none mb-4">
+  <div class="glass-card p-4 text-center text-muted">
+    <div class="fw-semibold">Analyzing soil image and generating fingerprint...</div>
+  </div>
+</div>
+
+<!-- STEP 2 & 3: HERO RESULT + FEATURES + TOP 3 CROPS + TIPS (NO BAR CHART) -->
+<div id="resultsSection" class="d-none">
+  <!-- Hero Result Card -->
+  <div class="glass-card p-4 mb-4">
+    <div class="row align-items-center g-4">
+      <div class="col-md-4">
+        <div class="scan-frame" style="min-height:200px;">
+          <img id="resHeroImg" alt="Scanned Soil" style="max-height:220px;">
+        </div>
+      </div>
+      <div class="col-md-5">
+        <span class="text-muted small d-block mb-1">Classified Soil Type</span>
+        <div class="mb-2">
+          <span id="resSoilBadge" class="badge fs-4 px-3 py-2 shadow-sm">-</span>
+        </div>
+        <div id="resCropGroup" class="badge bg-grad-earth mb-3"></div>
+        <div class="d-flex flex-wrap gap-2">
+          <a id="resPdfLink" href="#" class="btn btn-soil btn-sm"><i class="bi bi-file-earmark-pdf me-1"></i>Download PDF Report</a>
+          <button id="askAiResultBtn" type="button" class="btn btn-outline-primary btn-sm"><i class="bi bi-soundwave me-1"></i>Ask AI about this result</button>
+          <a id="resDetailLink" href="#" class="btn btn-outline-secondary btn-sm">Full Details</a>
+        </div>
+      </div>
+      <div class="col-md-3 d-flex justify-content-center">
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 120 120">
+            <defs>
+              <linearGradient id="gaugeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stop-color="#2e7d32"/>
+                <stop offset="100%" stop-color="#0288d1"/>
+              </linearGradient>
+            </defs>
+            <circle class="gauge-bg" cx="60" cy="60" r="50"></circle>
+            <circle id="gaugeCircle" class="gauge-fg" cx="60" cy="60" r="50"></circle>
+          </svg>
+          <div class="gauge-center">
+            <strong id="resConfidence" class="fs-4">0%</strong>
+            <span class="small text-muted" style="font-size:0.7rem;">Confidence</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Extracted Visual Fingerprint -->
+  <h5 class="fw-bold mb-3"><span class="badge bg-grad-purple me-2">2</span>Visual Soil Fingerprint</h5>
+  <div class="row g-4 mb-4">
+    <div class="col-lg-3">
+      <div class="glass-card p-3 h-100">
+        <h6 class="fw-bold mb-3">Dominant Soil Color Palette</h6>
+        <div id="swatchList" class="d-flex flex-column gap-2"></div>
+        <div id="cnnSummary" class="small text-muted mt-3 pt-2 border-top"></div>
+      </div>
+    </div>
+    <div class="col-lg-4">
+      <div class="glass-card p-3 h-100 d-flex flex-column justify-content-between">
+        <div>
+          <h6 class="fw-bold mb-3">Texture Meters (GLCM)</h6>
+          <div id="textureMeters" class="row g-2 my-2"></div>
+        </div>
+        <div class="mt-3">
+          <h6 class="fw-bold mb-2">Class Probabilities</h6>
+          <div class="donut-chart-box">
+            <canvas id="classDonutChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <div class="glass-card p-3 h-100">
+        <h6 class="fw-bold mb-2">Soil Fingerprint Radar</h6>
+        <div class="radar-chart-box">
+          <canvas id="radarChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top 3 Crops + Advisory Tips -->
+  <h5 class="fw-bold mb-3"><span class="badge bg-grad-orange me-2">3</span>Top 3 Recommended Crops &amp; Action Plan</h5>
+  <div id="topCropsList" class="row g-3 mb-4"></div>
+  <div id="advisoryTipsGrid" class="row g-3"></div>
+  {% include "predictions/_ai_advice_panel.html" with panel_id="detectAiAdvicePanel" %}
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  window.SOILPRINT_CAMERA_URLS = {
+    ipValidate: "{% url 'predictions:ip_camera_validate' %}",
+    ipConnect: "{% url 'predictions:ip_camera_connect' %}",
+    ipFrame: "{% url 'predictions:ip_camera_frame' %}",
+    ipStatus: "{% url 'predictions:ip_camera_status' %}",
+    ipStop: "{% url 'predictions:ip_camera_stop' %}",
+    ipCapture: "{% url 'predictions:ip_camera_capture' %}",
+    detect: "{% url 'predictions:detect' %}",
+  };
+</script>
+<script src="{% static 'js/live_camera.js' %}"></script>
+<script src="{% static 'js/detect.js' %}"></script>
+{% endblock %}

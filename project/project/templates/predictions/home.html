@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}SoilPrint - Know your soil. Plan your crop.{% endblock %}
+
+{% block content %}
+<section class="soilprint-hero p-4 p-lg-5 mb-5">
+  <div class="row align-items-center g-4 g-lg-5">
+    <div class="col-lg-7">
+      <div class="hero-copy py-lg-4">
+        <span class="badge rounded-pill border border-light border-opacity-25 bg-white bg-opacity-10 px-3 py-2 mb-3">
+          <i class="bi bi-stars me-1 text-warning"></i>Visual soil intelligence for better decisions
+        </span>
+        <h1 class="display-4 fw-bold mb-3">Know your soil.<br><span class="text-warning">Plan your crop.</span></h1>
+        <p class="lead text-white-50 mb-4">
+          Turn a soil photo and simple field measurements into a clear soil fingerprint, practical crop choices, and an adaptive growing plan.
+        </p>
+        <div class="d-flex flex-wrap gap-2">
+          <a href="{% url 'accounts:register' %}" class="btn btn-warning btn-lg px-4 fw-semibold text-dark">
+            <i class="bi bi-person-plus me-1"></i>Get Started
+          </a>
+          <a href="{% url 'accounts:login' %}" class="btn btn-outline-light btn-lg px-4">
+            <i class="bi bi-box-arrow-in-right me-1"></i>Farmer Login
+          </a>
+          <a href="{% url 'adminpanel:login' %}" class="btn btn-link text-white text-decoration-none">Admin access</a>
+        </div>
+        <div class="d-flex flex-wrap gap-4 mt-4 small text-white-50">
+          <span><i class="bi bi-camera me-1 text-info"></i>Photo or live camera</span>
+          <span><i class="bi bi-activity me-1 text-warning"></i>Visual + field data</span>
+          <span><i class="bi bi-volume-up me-1 text-info"></i>Multilingual voice help</span>
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-5">
+      <svg class="hero-art" viewBox="0 0 500 430" role="img" aria-labelledby="fingerprintTitle fingerprintDesc">
+        <title id="fingerprintTitle">Soil fingerprint and seedling</title>
+        <desc id="fingerprintDesc">Fingerprint ridges curve around a seedling rising from layered earth.</desc>
+        <defs>
+          <linearGradient id="ridgeColor" x1="0" x2="1">
+            <stop offset="0" stop-color="#dfb45e"/><stop offset=".55" stop-color="#cf7857"/><stop offset="1" stop-color="#8fb179"/>
+          </linearGradient>
+          <filter id="softGlow"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+        </defs>
+        <circle cx="250" cy="205" r="167" fill="#fff" opacity=".045"/>
+        <g fill="none" stroke="url(#ridgeColor)" stroke-width="5" stroke-linecap="round" filter="url(#softGlow)">
+          <path class="fingerprint-ridge" d="M95 211c0-87 63-149 151-149 82 0 151 62 151 145"/>
+          <path class="fingerprint-ridge" d="M116 230c-8-73 43-132 125-132 70 0 128 52 128 121"/>
+          <path class="fingerprint-ridge" d="M138 245c-9-56 29-103 91-107 57-4 108 37 108 92 0 54-22 98-59 132"/>
+          <path class="fingerprint-ridge" d="M162 259c-8-37 14-70 51-75 41-6 78 22 78 61 0 46-17 79-47 107"/>
+          <path class="fingerprint-ridge" d="M185 270c-4-22 8-40 28-43 24-4 45 13 45 37 0 35-13 59-33 82"/>
+          <path class="fingerprint-ridge" d="M86 253c7 48 27 88 58 116"/>
+          <path class="fingerprint-ridge" d="M389 238c-3 47-17 85-41 116"/>
+        </g>
+        <g class="horizon-layer">
+          <path d="M99 321c44-21 91-27 151-16 58 11 103 8 151-9v57H99Z" fill="#7e563f"/>
+        </g>
+        <g class="horizon-layer">
+          <path d="M99 353c55-14 102-14 151-5 61 11 104 6 151-4v39H99Z" fill="#b96b4a"/>
+        </g>
+        <g class="horizon-layer">
+          <path d="M99 383c56-11 110-8 151-2 62 9 100 5 151-1v22H99Z" fill="#d7a94c"/>
+        </g>
+        <g class="seedling">
+          <path d="M250 315c2-29 1-56-1-79" fill="none" stroke="#9bc27f" stroke-linecap="round" stroke-width="7"/>
+          <path d="M249 271c-29-3-49-20-54-42 28-1 51 9 59 30" fill="#9bc27f"/>
+          <path d="M252 253c4-26 20-42 43-48 2 25-8 46-30 55" fill="#719b66"/>
+          <path d="M250 315c-7 12-17 20-29 24m29-24c8 11 19 17 31 20" fill="none" stroke="#e1bb68" stroke-linecap="round" stroke-width="3"/>
+        </g>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<section class="mb-5" aria-labelledby="workflowHeading">
+  <div class="text-center mx-auto mb-4" style="max-width:680px">
+    <span class="small text-uppercase fw-bold text-success">From sample to season</span>
+    <h2 id="workflowHeading" class="fw-bold mt-2">How SoilPrint works</h2>
+    <p class="text-muted mb-0">Four clear steps turn what you can see and measure into a plan you can use.</p>
+  </div>
+  <div class="row row-cols-1 row-cols-sm-2 row-cols-xl-4 g-3">
+    <div class="col"><article class="glass-card workflow-card p-4">
+      <div class="workflow-step mb-3">01</div><h3 class="h5 fw-bold">Photo</h3>
+      <p class="text-muted mb-0">Upload a soil image, use your laptop camera, or connect an IP Webcam.</p>
+    </article></div>
+    <div class="col"><article class="glass-card workflow-card p-4">
+      <div class="workflow-step mb-3" style="background:var(--sp-earth)">02</div><h3 class="h5 fw-bold">Fingerprint</h3>
+      <p class="text-muted mb-0">Color and texture features create a distinctive visual profile for the sample.</p>
+    </article></div>
+    <div class="col"><article class="glass-card workflow-card p-4">
+      <div class="workflow-step mb-3" style="background:var(--sp-sky)">03</div><h3 class="h5 fw-bold">Soil type</h3>
+      <p class="text-muted mb-0">Review the predicted soil class and confidence alongside your field readings.</p>
+    </article></div>
+    <div class="col"><article class="glass-card workflow-card p-4">
+      <div class="workflow-step mb-3" style="background:var(--sp-orange)">04</div><h3 class="h5 fw-bold">Crop plan</h3>
+      <p class="text-muted mb-0">Compare suitable crops and practical fertilizer, irrigation, and season advice.</p>
+    </article></div>
+  </div>
+</section>
+
+<section class="row align-items-center g-4 mb-5">
+  <div class="col-lg-5">
+    <span class="small text-uppercase fw-bold text-success">A connected field companion</span>
+    <h2 class="fw-bold mt-2">More than a soil label</h2>
+    <p class="text-muted">Keep visual analysis, live sensor readings, prediction history, and actionable reports together in one workspace.</p>
+  </div>
+  <div class="col-lg-7">
+    <div class="row g-3">
+      <div class="col-sm-6"><div class="glass-card p-3 h-100 d-flex gap-3"><span class="feature-icon"><i class="bi bi-palette"></i></span><div><h3 class="h6 fw-bold">Visual fingerprint</h3><p class="small text-muted mb-0">Explore color swatches, texture, class confidence, and radar features.</p></div></div></div>
+      <div class="col-sm-6"><div class="glass-card p-3 h-100 d-flex gap-3"><span class="feature-icon"><i class="bi bi-moisture"></i></span><div><h3 class="h6 fw-bold">Live field sensors</h3><p class="small text-muted mb-0">Connect ThingSpeak readings for timely field context.</p></div></div></div>
+      <div class="col-sm-6"><div class="glass-card p-3 h-100 d-flex gap-3"><span class="feature-icon"><i class="bi bi-file-earmark-pdf"></i></span><div><h3 class="h6 fw-bold">Useful reports</h3><p class="small text-muted mb-0">Keep prediction history and download a report for each analysis.</p></div></div></div>
+      <div class="col-sm-6"><div class="glass-card p-3 h-100 d-flex gap-3"><span class="feature-icon"><i class="bi bi-sliders"></i></span><div><h3 class="h6 fw-bold">Flexible inputs</h3><p class="small text-muted mb-0">Use a soil image or enter available soil and climate measurements.</p></div></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="field-scene glass-card p-3 p-lg-4 mb-5" aria-label="Field and crop illustration">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <div><span class="small text-uppercase fw-bold text-success">From soil to season</span><h2 class="h4 fw-bold mt-1 mb-0">Built for the rhythm of the field</h2></div>
+    <span class="small text-muted"><i class="bi bi-sunrise text-warning me-1"></i>Observe · plan · grow</span>
+  </div>
+  <svg class="field-art" viewBox="0 0 960 250" role="img" aria-labelledby="fieldTitle">
+    <title id="fieldTitle">Crop rows growing as a small tractor crosses the field</title>
+    <rect width="960" height="250" rx="22" fill="#dbe8df"/>
+    <circle cx="805" cy="51" r="25" fill="#e1ba64"/>
+    <path d="M0 128c154-42 279-35 431-3 171 36 340 30 529-20v145H0Z" fill="#8cae83"/>
+    <path class="field-back" d="M0 161c180-42 313-27 464 5 186 39 333 26 496-18v102H0Z" fill="#6f8f63"/>
+    <path class="field-front" d="M0 197c189-39 327-23 485 8 163 32 319 24 475-12v57H0Z" fill="#805943"/>
+    <g class="crop-growth" fill="none" stroke="#c8d993" stroke-width="5" stroke-linecap="round">
+      <path d="M120 190v-34m0 17-11-9m11 2 11-10M240 180v-42m0 21-12-10m12 4 13-13M380 192v-34m0 17-11-10m11 2 12-10M535 195v-39m0 19-12-10m12 4 12-12M690 184v-41m0 20-12-11m12 4 13-12M845 177v-34m0 17-11-9m11 1 11-10"/>
+    </g>
+    <g class="tractor" fill="#d7a94c" stroke="#3b3426" stroke-width="4">
+      <circle cx="188" cy="194" r="16" fill="#302d26"/><circle cx="234" cy="193" r="12" fill="#302d26"/>
+      <path d="M178 174h53l13 15h-69Zm18-21h27v21h-27Z"/><path d="M200 156h18v13h-18Z" fill="#91b9c3"/>
+    </g>
+    <path d="M52 223c169-23 268-8 425 7 172 16 291 1 431-20" fill="none" stroke="#d7a94c" stroke-opacity=".75" stroke-width="2" stroke-dasharray="9 10"/>
+  </svg>
+</section>
+
+<section class="glass-card p-4 p-lg-5 mb-4" aria-labelledby="assistantHeading">
+  <div class="row align-items-center g-4">
+    <div class="col-lg-8">
+      <span class="small text-uppercase fw-bold text-success">Ask in your language</span>
+      <h2 id="assistantHeading" class="fw-bold mt-2">A voice agronomist for the next question</h2>
+      <p class="text-muted mb-3">SoilPrint AI can use your latest soil result and connected sensor readings to help with crop, fertilizer, and irrigation questions.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <span class="badge rounded-pill bg-body-tertiary text-body">English</span><span class="badge rounded-pill bg-body-tertiary text-body">తెలుగు</span>
+        <span class="badge rounded-pill bg-body-tertiary text-body">हिन्दी</span><span class="badge rounded-pill bg-body-tertiary text-body">தமிழ்</span>
+        <span class="badge rounded-pill bg-body-tertiary text-body">ಕನ್ನಡ</span><span class="badge rounded-pill bg-body-tertiary text-body">മലയാളം</span>
+        <span class="badge rounded-pill bg-body-tertiary text-body">मराठी</span><span class="badge rounded-pill bg-body-tertiary text-body">বাংলা</span>
+      </div>
+    </div>
+    <div class="col-lg-4 text-lg-end"><a href="{% url 'accounts:register' %}" class="btn btn-soil btn-lg"><i class="bi bi-soundwave me-2"></i>Explore SoilPrint</a></div>
+  </div>
+</section>
+{% endblock %}

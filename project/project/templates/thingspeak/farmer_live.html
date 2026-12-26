@@ -1,0 +1,330 @@
+{% extends "base.html" %}
+{% block title %}Live Sensors - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="hero-gradient-farmer p-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm">
+  <div>
+    <div class="d-flex align-items-center gap-2 mb-1">
+      <h3 class="fw-bold mb-0"><i class="bi bi-broadcast me-2"></i>Live Sensors (ThingSpeak)</h3>
+      <span id="sensorStatusBadge" class="badge {% if payload.online %}text-bg-light text-success{% else %}text-bg-warning text-dark{% endif %}">
+        {{ payload.status_label }}
+      </span>
+    </div>
+    <p class="small mb-0 opacity-75">
+      Channel: <strong id="channelLabel">{{ payload.channel_name }}</strong>
+      {% if payload.channel_id %}(#{{ payload.channel_id }}){% endif %}
+      &middot; Last Updated: <strong id="lastUpdatedLabel">{{ payload.last_updated_display|default:"-" }}</strong>
+    </p>
+  </div>
+  <div class="d-flex flex-wrap gap-2 align-items-center">
+    {% if demo_mode %}
+      <a href="?demo=0" class="btn btn-warning btn-sm fw-semibold">
+        <i class="bi bi-toggle-on me-1"></i>Demo Data: ON (Switch to Live)
+      </a>
+    {% else %}
+      <a href="?demo=1" class="btn btn-outline-light btn-sm fw-semibold">
+        <i class="bi bi-toggle-off me-1"></i>Use Demo Data
+      </a>
+    {% endif %}
+    <button type="button" id="refreshSensorsBtn" class="btn btn-light text-success btn-sm fw-semibold">
+      <i class="bi bi-arrow-clockwise me-1"></i>Refresh Now
+    </button>
+  </div>
+</div>
+
+<div id="sensorErrorAlert" class="alert alert-warning {% if not payload.error %}d-none{% endif %} mb-4">
+  <i class="bi bi-exclamation-triangle-fill me-2"></i>
+  <span id="sensorErrorText">{{ payload.error }}</span>
+</div>
+
+<!-- Live Sensor Gauges Row -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3">
+    <div class="glass-card p-3 text-center h-100">
+      <div class="small text-muted fw-semibold mb-2">Soil Moisture</div>
+      <div style="height: 130px; position: relative;">
+        <canvas id="gaugeMoisture"></canvas>
+      </div>
+      <div id="valMoisture" class="fs-4 fw-bold text-primary mt-1">{{ payload.latest.soil_moisture|default:"--" }}%</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="glass-card p-3 text-center h-100">
+      <div class="small text-muted fw-semibold mb-2">Temperature</div>
+      <div style="height: 130px; position: relative;">
+        <canvas id="gaugeTemp"></canvas>
+      </div>
+      <div id="valTemp" class="fs-4 fw-bold text-danger mt-1">{{ payload.latest.temperature|default:"--" }}°C</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="glass-card p-3 text-center h-100">
+      <div class="small text-muted fw-semibold mb-2">Humidity</div>
+      <div style="height: 130px; position: relative;">
+        <canvas id="gaugeHumidity"></canvas>
+      </div>
+      <div id="valHumidity" class="fs-4 fw-bold text-success mt-1">{{ payload.latest.humidity|default:"--" }}%</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="glass-card p-3 text-center h-100">
+      <div class="small text-muted fw-semibold mb-2">Soil pH</div>
+      <div style="height: 130px; position: relative;">
+        <canvas id="gaugePh"></canvas>
+      </div>
+      <div id="valPh" class="fs-4 fw-bold text-warning-emphasis mt-1">{{ payload.latest.ph|default:"--" }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- NPK Meters + Smart Crop Prediction Action -->
+<div class="row g-4 mb-4">
+  <div class="col-lg-6">
+    <div class="glass-card p-4 h-100">
+      <h5 class="fw-bold mb-3"><i class="bi bi-bar-chart-steps text-success me-2"></i>NPK Nutrient &amp; Rainfall Meters</h5>
+      <div class="mb-3">
+        <div class="d-flex justify-content-between small fw-semibold mb-1">
+          <span>Nitrogen (N)</span><span id="valN">{{ payload.latest.N|default:"--" }} kg/ha</span>
+        </div>
+        <div class="progress" style="height: 12px;"><div id="barN" class="progress-bar bg-success" style="width: 0%;"></div></div>
+      </div>
+      <div class="mb-3">
+        <div class="d-flex justify-content-between small fw-semibold mb-1">
+          <span>Phosphorus (P)</span><span id="valP">{{ payload.latest.P|default:"--" }} kg/ha</span>
+        </div>
+        <div class="progress" style="height: 12px;"><div id="barP" class="progress-bar bg-info" style="width: 0%;"></div></div>
+      </div>
+      <div class="mb-3">
+        <div class="d-flex justify-content-between small fw-semibold mb-1">
+          <span>Potassium (K)</span><span id="valK">{{ payload.latest.K|default:"--" }} kg/ha</span>
+        </div>
+        <div class="progress" style="height: 12px;"><div id="barK" class="progress-bar bg-warning" style="width: 0%;"></div></div>
+      </div>
+      <div class="d-flex justify-content-between align-items-center pt-2 border-top small">
+        <span class="text-muted"><i class="bi bi-cloud-rain text-primary me-1"></i>Measured Rainfall</span>
+        <strong id="valRain">{{ payload.latest.rainfall|default:"--" }} mm</strong>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-6">
+    <div class="glass-card p-4 h-100">
+      <h5 class="fw-bold mb-2"><i class="bi bi-magic text-primary me-2"></i>Adaptive Crop Plan from Sensors</h5>
+      <p class="small text-muted mb-3">Send the latest ThingSpeak N, P, K, pH, rainfall &amp; temperature values into the ML crop recommender and save a full report.</p>
+
+      <form method="post" action="{% url 'thingspeak:predict_from_sensors' %}" data-loading>
+        {% csrf_token %}
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Soil Type (pre-filled from your latest scan)</label>
+          <select name="soil_type" class="form-select">
+            {% for s in soil_choices %}
+              <option value="{{ s }}" {% if s == default_soil %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="submit" class="btn btn-soil fw-semibold flex-grow-1" {% if not payload.ok or not payload.latest %}disabled{% endif %}>
+            <i class="bi bi-cpu me-1"></i>Predict crop from sensors
+          </button>
+          <a href="{% url 'predictions:predict' %}?autofill=1" class="btn btn-outline-primary fw-semibold">
+            <i class="bi bi-sliders me-1"></i>Auto-fill Manual Form
+          </a>
+        </div>
+      </form>
+
+      {% if latest_sensor_pred %}
+        <div class="mt-3 p-3 rounded bg-body-tertiary border d-flex justify-content-between align-items-center">
+          <div>
+            <div class="small text-muted">Latest Sensor Prediction</div>
+            <div class="fw-bold text-success">{{ latest_sensor_pred.recommended_crop }} ({{ latest_sensor_pred.confidence|floatformat:1 }}%)</div>
+          </div>
+          <div class="d-flex gap-2">
+            <a href="{% url 'predictions:detail' latest_sensor_pred.id %}" class="btn btn-sm btn-outline-primary">View Plan</a>
+            <a href="{% url 'predictions:pdf_report' latest_sensor_pred.id %}" class="btn btn-sm btn-outline-success"><i class="bi bi-file-earmark-pdf"></i> PDF</a>
+          </div>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<!-- Smart Alerts -->
+<div class="mb-4">
+  <h5 class="fw-bold mb-3"><i class="bi bi-bell-fill text-warning me-2"></i>Smart Field Alerts &amp; Advice</h5>
+  <div id="alertsContainer" class="row g-3">
+    {% for a in payload.alerts %}
+      <div class="col-md-6">
+        <div class="alert alert-{{ a.level }} mb-0 h-100">
+          <div class="fw-bold mb-1"><i class="bi {{ a.icon }} me-1"></i>{{ a.title }}</div>
+          <div class="small">{{ a.advice }}</div>
+        </div>
+      </div>
+    {% empty %}
+      <div class="col-12"><div class="text-muted small">Connect a channel or enable Demo Data to inspect agronomic alerts.</div></div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Last 50 Readings Charts -->
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="glass-card p-4">
+      <h6 class="fw-bold mb-3">Moisture, Temperature &amp; Humidity (Last 50 Readings)</h6>
+      <div style="height: 260px;"><canvas id="climateHistoryChart"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="glass-card p-4">
+      <h6 class="fw-bold mb-3">NPK Nutrients &amp; pH Trend (Last 50 Readings)</h6>
+      <div style="height: 260px;"><canvas id="npkHistoryChart"></canvas></div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  const INITIAL_PAYLOAD = {{ payload_json|safe }};
+  const LIVE_API_URL = "{% url 'thingspeak:farmer_live_api' %}{% if demo_mode %}?demo=1{% endif %}";
+
+  function makeGauge(canvasId, value, maxVal, color) {
+    const ctx = document.getElementById(canvasId);
+    const v = Math.max(0, Math.min(maxVal, Number(value || 0)));
+    return new Chart(ctx, {
+      type: "doughnut",
+      data: {
+        datasets: [{
+          data: [v, Math.max(0, maxVal - v)],
+          backgroundColor: [color, "rgba(148,163,184,0.18)"],
+          borderWidth: 0
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        rotation: -90,
+        circumference: 180,
+        cutout: "72%",
+        plugins: { legend: { display: false }, tooltip: { enabled: false } }
+      }
+    });
+  }
+
+  const gMoisture = makeGauge("gaugeMoisture", INITIAL_PAYLOAD.latest?.soil_moisture, 100, "#0284c7");
+  const gTemp = makeGauge("gaugeTemp", INITIAL_PAYLOAD.latest?.temperature, 55, "#dc2626");
+  const gHumidity = makeGauge("gaugeHumidity", INITIAL_PAYLOAD.latest?.humidity, 100, "#16a34a");
+  const gPh = makeGauge("gaugePh", INITIAL_PAYLOAD.latest?.ph, 14, "#d97706");
+
+  const climateChart = new Chart(document.getElementById("climateHistoryChart"), {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [
+        { label: "Moisture %", data: [], borderColor: "#0284c7", tension: 0.3, pointRadius: 1.5 },
+        { label: "Temp °C", data: [], borderColor: "#dc2626", tension: 0.3, pointRadius: 1.5 },
+        { label: "Humidity %", data: [], borderColor: "#16a34a", tension: 0.3, pointRadius: 1.5 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } } }
+  });
+
+  const npkChart = new Chart(document.getElementById("npkHistoryChart"), {
+    type: "line",
+    data: {
+      labels: [],
+      datasets: [
+        { label: "N (kg/ha)", data: [], borderColor: "#16a34a", tension: 0.3, pointRadius: 1.5 },
+        { label: "P (kg/ha)", data: [], borderColor: "#0284c7", tension: 0.3, pointRadius: 1.5 },
+        { label: "K (kg/ha)", data: [], borderColor: "#d97706", tension: 0.3, pointRadius: 1.5 }
+      ]
+    },
+    options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: "bottom" } } }
+  });
+
+  function updateGauge(chart, val, maxVal) {
+    const v = Math.max(0, Math.min(maxVal, Number(val || 0)));
+    chart.data.datasets[0].data = [v, Math.max(0, maxVal - v)];
+    chart.update("none");
+  }
+
+  function applyPayload(p) {
+    const badge = document.getElementById("sensorStatusBadge");
+    if (badge) {
+      badge.textContent = p.status_label || "-";
+      badge.className = "badge " + (p.online ? "text-bg-light text-success" : "text-bg-warning text-dark");
+    }
+    const upd = document.getElementById("lastUpdatedLabel");
+    if (upd) upd.textContent = p.last_updated_display || "-";
+
+    const errBox = document.getElementById("sensorErrorAlert");
+    const errText = document.getElementById("sensorErrorText");
+    if (p.error) {
+      errText.textContent = p.error;
+      errBox.classList.remove("d-none");
+    } else {
+      errBox.classList.add("d-none");
+    }
+
+    const l = p.latest || {};
+    document.getElementById("valMoisture").textContent = l.soil_moisture != null ? `${l.soil_moisture}%` : "--";
+    document.getElementById("valTemp").textContent = l.temperature != null ? `${l.temperature}°C` : "--";
+    document.getElementById("valHumidity").textContent = l.humidity != null ? `${l.humidity}%` : "--";
+    document.getElementById("valPh").textContent = l.ph != null ? `${l.ph}` : "--";
+
+    updateGauge(gMoisture, l.soil_moisture, 100);
+    updateGauge(gTemp, l.temperature, 55);
+    updateGauge(gHumidity, l.humidity, 100);
+    updateGauge(gPh, l.ph, 14);
+
+    const setBar = (barId, valId, v, maxV, unit) => {
+      document.getElementById(valId).textContent = v != null ? `${v} ${unit}` : "--";
+      document.getElementById(barId).style.width = v != null ? `${Math.min(100, (v / maxV) * 100)}%` : "0%";
+    };
+    setBar("barN", "valN", l.N, 200, "kg/ha");
+    setBar("barP", "valP", l.P, 150, "kg/ha");
+    setBar("barK", "valK", l.K, 150, "kg/ha");
+    document.getElementById("valRain").textContent = l.rainfall != null ? `${l.rainfall} mm` : "--";
+
+    const s = p.series || [];
+    climateChart.data.labels = s.map(x => x.label);
+    climateChart.data.datasets[0].data = s.map(x => x.soil_moisture);
+    climateChart.data.datasets[1].data = s.map(x => x.temperature);
+    climateChart.data.datasets[2].data = s.map(x => x.humidity);
+    climateChart.update("none");
+
+    npkChart.data.labels = s.map(x => x.label);
+    npkChart.data.datasets[0].data = s.map(x => x.N);
+    npkChart.data.datasets[1].data = s.map(x => x.P);
+    npkChart.data.datasets[2].data = s.map(x => x.K);
+    npkChart.update("none");
+
+    const alertsEl = document.getElementById("alertsContainer");
+    if (alertsEl && Array.isArray(p.alerts) && p.alerts.length) {
+      alertsEl.innerHTML = p.alerts.map(a => `
+        <div class="col-md-6">
+          <div class="alert alert-${a.level} mb-0 h-100">
+            <div class="fw-bold mb-1"><i class="bi ${a.icon} me-1"></i>${a.title}</div>
+            <div class="small">${a.advice}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+  }
+
+  applyPayload(INITIAL_PAYLOAD);
+
+  async function refreshSensors() {
+    try {
+      const resp = await fetch(LIVE_API_URL);
+      if (resp.ok) {
+        const data = await resp.json();
+        applyPayload(data);
+      }
+    } catch (e) {}
+  }
+
+  document.getElementById("refreshSensorsBtn")?.addEventListener("click", refreshSensors);
+  setInterval(refreshSensors, 20000);
+</script>
+{% endblock %}

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Prediction History - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <h3 class="fw-bold mb-0"><i class="bi bi-clock-history text-success me-2"></i>Prediction History</h3>
+  <form method="get" class="d-flex gap-2">
+    <input type="text" name="q" value="{{ query }}" class="form-control form-control-sm" placeholder="Search soil or crop...">
+    <select name="mode" class="form-select form-select-sm" style="width:auto;">
+      <option value="">All Modes</option>
+      <option value="IMAGE" {% if mode == 'IMAGE' %}selected{% endif %}>Visual Scan</option>
+      <option value="MANUAL" {% if mode == 'MANUAL' %}selected{% endif %}>Manual NPK</option>
+      <option value="PHYSICAL" {% if mode == 'PHYSICAL' %}selected{% endif %}>Physical Sample Upload</option>
+      <option value="THINGSPEAK" {% if mode == 'THINGSPEAK' %}selected{% endif %}>ThingSpeak Sensor Prediction</option>
+    </select>
+    <button class="btn btn-sm btn-soil" type="submit">Filter</button>
+  </form>
+</div>
+
+<div class="card-soil p-3">
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Sample</th>
+          <th>Mode</th>
+          <th>Soil Type</th>
+          <th>Confidence</th>
+          <th>NPK / pH</th>
+          <th>Top Crop</th>
+          <th>Date</th>
+          <th>Report</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in predictions %}
+          <tr>
+            <td>{{ p.id }}</td>
+            <td>
+              {% if p.image %}
+                <img src="{{ p.image.url }}" alt="soil" class="rounded" style="width:46px;height:46px;object-fit:cover;">
+              {% else %}
+                <span class="badge text-bg-light text-dark border">NPK</span>
+              {% endif %}
+            </td>
+            <td>
+              <span class="badge {% if p.mode == 'IMAGE' %}text-bg-success{% elif p.mode == 'THINGSPEAK' %}text-bg-info{% else %}text-bg-secondary{% endif %}">{{ p.get_mode_display }}</span>
+              {% if p.collection_method %}<div class="small text-muted">{{ p.collection_method }}</div>{% endif %}
+            </td>
+            <td class="fw-semibold">{{ p.soil_type }}</td>
+            <td>{{ p.confidence|floatformat:1 }}%</td>
+            <td class="small">{{ p.nitrogen|floatformat:0 }}/{{ p.phosphorus|floatformat:0 }}/{{ p.potassium|floatformat:0 }} &middot; pH {{ p.ph|floatformat:1 }}</td>
+            <td><span class="badge text-bg-primary">{{ p.recommended_crop }}</span></td>
+            <td class="small text-muted">{{ p.created_at|date:"M d, Y H:i" }}</td>
+            <td>
+              <a href="{% url 'predictions:detail' p.id %}" class="btn btn-sm btn-outline-success">Details</a>
+              <a href="{% url 'predictions:pdf_report' p.id %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-file-earmark-pdf"></i></a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="9" class="text-center text-muted py-4">No matching predictions found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

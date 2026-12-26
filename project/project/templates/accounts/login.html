@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Farmer Login - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="auth-layout">
+  <aside class="auth-art-panel">
+    <span class="badge rounded-pill bg-white bg-opacity-10 text-white border border-light border-opacity-25 mb-3">SOILPRINT FARMER PORTAL</span>
+    <h2 class="display-6 fw-bold">A clearer view of your field starts here.</h2>
+    <p class="text-white-50">Bring your soil observations and crop decisions together in one place.</p>
+    <svg viewBox="0 0 360 245" role="img" aria-label="Seedling growing from layered soil">
+      <path d="M25 193c68-31 114-20 174-10 48 8 89-3 136-24v72H25Z" fill="#805943"/>
+      <path d="M25 219c61-18 122-6 174 2 50 8 89-4 136-13v23H25Z" fill="#c96e4e"/>
+      <path d="M188 184c3-43 0-73-2-103" fill="none" stroke="#a9c789" stroke-width="8" stroke-linecap="round"/>
+      <path d="M188 118c-37-4-55-23-61-49 32 0 57 11 67 37" fill="#a9c789"/>
+      <path d="M190 99c5-31 25-49 54-56 2 31-10 54-39 64" fill="#7fa271"/>
+      <circle cx="185" cy="170" r="95" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="2"/>
+      <circle cx="185" cy="170" r="118" fill="none" stroke="#e0b45e" stroke-opacity=".4" stroke-width="2" stroke-dasharray="5 9"/>
+    </svg>
+    <div class="auth-tagline"><img src="{% static 'icons/soilprint-mark.svg' %}" alt="" width="34" height="34"> Know your soil. Plan your crop.</div>
+  </aside>
+  <div class="auth-form-panel">
+    <div class="card-soil p-4">
+      <div class="text-center mb-3">
+        <span class="badge text-bg-success px-3 py-2 mb-2"><i class="bi bi-flower1 me-1"></i>Farmer Portal</span>
+        <h3 class="fw-bold">Sign In to SoilPrint</h3>
+        <p class="text-muted small">Analyze soil photos & plan adaptive crops</p>
+      </div>
+
+      <form method="post" data-loading>
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}<div class="text-danger small">{{ field.errors|striptags }}</div>{% endif %}
+          </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-soil w-100 py-2 fw-semibold">
+          <i class="bi bi-box-arrow-in-right me-1"></i>Login
+        </button>
+      </form>
+
+      <hr>
+      <div class="text-center small">
+        New farmer? <a href="{% url 'accounts:register' %}" class="text-success fw-semibold">Create an account</a>
+        <div class="mt-2 text-muted">Demo farmer: <code>farmer</code> / <code>farmer123</code></div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

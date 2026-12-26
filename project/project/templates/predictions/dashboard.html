@@ -1,0 +1,234 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Farmer Dashboard - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="hero-gradient p-4 mb-4 d-flex flex-wrap justify-content-between align-items-center gap-3 shadow-sm">
+  <div>
+    <h3 class="fw-bold mb-1">Welcome back, {{ user.first_name|default:user.username }}!</h3>
+    <p class="small mb-0 opacity-75">
+      {% if not model_ready %}
+        Models not loaded yet — run <code>python manage.py train_models</code>.
+      {% else %}
+        Visual Soil Fingerprinting &amp; Adaptive Crop Planning Workspace
+      {% endif %}
+    </p>
+  </div>
+  <div class="d-flex gap-2 flex-wrap">
+    <a href="#liveSoilCameraSection" class="btn btn-warning text-dark fw-semibold">
+      <i class="bi bi-camera-video me-1"></i>Live Soil Camera
+    </a>
+    <a href="{% url 'predictions:detect' %}" class="btn btn-light text-success fw-semibold">
+      <i class="bi bi-camera me-1"></i>Detect Soil Photo
+    </a>
+    <a href="{% url 'predictions:predict' %}" class="btn btn-outline-light fw-semibold">
+      <i class="bi bi-sliders me-1"></i>Manual NPK Predict
+    </a>
+  </div>
+</div>
+
+<!-- Multi-Color Stat Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3 col-6">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3">
+      <div class="stat-icon-box bg-grad-sky"><i class="bi bi-layers-fill"></i></div>
+      <div>
+        <div class="text-muted small">Total Analyses</div>
+        <div id="statTotalCount" class="fs-3 fw-bold">{{ total_count }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-6">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3">
+      <div class="stat-icon-box bg-grad-green"><i class="bi bi-camera-fill"></i></div>
+      <div>
+        <div class="text-muted small">Visual Scans</div>
+        <div id="statImageCount" class="fs-3 fw-bold text-success">{{ image_count }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-6">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3">
+      <div class="stat-icon-box bg-grad-orange"><i class="bi bi-sliders"></i></div>
+      <div>
+        <div class="text-muted small">Manual NPK</div>
+        <div class="fs-3 fw-bold">{{ manual_count }}</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-md-3 col-6">
+    <div class="glass-card hover-lift p-3 d-flex align-items-center gap-3">
+      <div class="stat-icon-box bg-grad-purple"><i class="bi bi-award-fill"></i></div>
+      <div class="min-w-0">
+        <div class="text-muted small">Latest Top Crop</div>
+        <div id="statLatestCrop" class="fs-5 fw-bold text-truncate">{{ latest.recommended_crop|default:"None yet" }}</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Live Soil Camera Section (Laptop Webcam + Android IP Webcam) -->
+<section id="liveSoilCameraSection" class="mb-4" aria-label="Live Soil Camera">
+  {% include "predictions/_live_camera_panel.html" with cam_root_id="dashLiveCamera" cam_prefix="dash" cam_radio_name="dash_cam_source" show_predict_btn=True show_inline_result=True %}
+</section>
+
+<div class="row g-4 mb-4">
+  <div class="col-12">
+    <div class="glass-card p-3 h-100">
+      <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart-fill text-warning me-1"></i>Crop Popularity</h6>
+      <div style="height: 240px; position: relative;">
+        <canvas id="cropDistChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="glass-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-1"></i>Recent Soil &amp; Crop Plans</h6>
+    <a href="{% url 'predictions:history' %}" class="btn btn-sm btn-outline-primary">View All</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Mode</th>
+          <th>Soil Type</th>
+          <th>Confidence</th>
+          <th>Recommended Crop</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="dashboardRecentBody">
+        {% for p in recent_predictions %}
+          <tr>
+            <td class="small text-muted">{{ p.created_at|date:"M d, Y H:i" }}</td>
+            <td>
+              <span class="badge {% if p.mode == 'IMAGE' %}bg-grad-green{% elif p.mode == 'THINGSPEAK' %}bg-grad-sky{% elif p.mode == 'PHYSICAL' %}bg-grad-purple{% else %}bg-grad-orange{% endif %}">{{ p.get_mode_display }}</span>
+              {% if p.collection_method %}<div class="small text-muted">{{ p.collection_method }}</div>{% endif %}
+            </td>
+            <td class="fw-semibold">{{ p.soil_type }}</td>
+            <td>{{ p.confidence|floatformat:1 }}%</td>
+            <td><span class="badge bg-grad-sky">{{ p.recommended_crop }}</span></td>
+            <td>
+              <a href="{% url 'predictions:detail' p.id %}" class="btn btn-sm btn-outline-success">View</a>
+              <a href="{% url 'predictions:pdf_report' p.id %}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-file-earmark-pdf"></i></a>
+            </td>
+          </tr>
+        {% empty %}
+          <tr data-empty-row="1"><td colspan="6" class="text-center text-muted py-4">No analyses yet. Try Live Soil Camera, Detect Soil, or Manual Predict!</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{% static 'js/live_camera.js' %}"></script>
+<script>
+  const cropData = {{ crop_chart_json|safe }};
+  const palette = ["#2e7d32", "#0288d1", "#f57c00", "#fbc02d", "#7b1fa2", "#795548", "#26a69a"];
+
+  new Chart(document.getElementById("cropDistChart"), {
+    type: "bar",
+    data: {
+      labels: cropData.labels.length ? cropData.labels : ["No Data"],
+      datasets: [{
+        label: "Recommendations",
+        data: cropData.values.length ? cropData.values : [0],
+        backgroundColor: palette,
+        borderRadius: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+    }
+  });
+
+  if (window.SoilLiveCamera) {
+    const esc = window.SoilCameraUtils.escapeHtml;
+    new window.SoilLiveCamera({
+      root: document.getElementById("dashLiveCamera"),
+      urls: {
+        ipValidate: "{% url 'predictions:ip_camera_validate' %}",
+        ipConnect: "{% url 'predictions:ip_camera_connect' %}",
+        ipFrame: "{% url 'predictions:ip_camera_frame' %}",
+        ipStatus: "{% url 'predictions:ip_camera_status' %}",
+        ipStop: "{% url 'predictions:ip_camera_stop' %}",
+        ipCapture: "{% url 'predictions:ip_camera_capture' %}",
+        detect: "{% url 'predictions:detect' %}",
+      },
+      onPredictionSuccess: (data) => {
+        const resCard = document.getElementById("dashCamResultCard");
+        if (resCard) {
+          resCard.classList.remove("d-none");
+          const imgEl = document.getElementById("dashResImg");
+          if (imgEl && data.image_url) imgEl.src = data.image_url;
+          document.getElementById("dashResMethod").textContent = data.collection_method || "Live Camera";
+          document.getElementById("dashResSoil").textContent = data.soil_type || "-";
+          document.getElementById("dashResConf").textContent = `${Number(data.confidence || 0).toFixed(1)}%`;
+          document.getElementById("dashResGroup").textContent = data.crop_soil_type || "-";
+          document.getElementById("dashResDetailLink").href = data.detail_url || "#";
+          document.getElementById("dashResPdfLink").href = data.pdf_url || "#";
+
+          const cropsEl = document.getElementById("dashResCrops");
+          cropsEl.innerHTML = (data.top_3_crops || []).map((c, idx) => `
+            <div class="p-2 border rounded bg-body-tertiary">
+              <div class="d-flex justify-content-between align-items-center small">
+                <strong>#${idx + 1} ${esc(c.crop)}</strong>
+                <span class="badge bg-grad-green">${esc(c.score)}%</span>
+              </div>
+              <div class="progress mt-1" style="height:5px;">
+                <div class="progress-bar bg-grad-green" style="width:${Number(c.score || 0)}%"></div>
+              </div>
+            </div>
+          `).join("");
+
+          const adv = data.advisory || {};
+          document.getElementById("dashResAdvisory").innerHTML = `
+            <div class="col-md-4"><div class="p-2 border rounded h-100"><strong><i class="bi bi-bag-plus text-success me-1"></i>Fertilizer:</strong> ${esc(adv.fertilizer || "-")}</div></div>
+            <div class="col-md-4"><div class="p-2 border rounded h-100"><strong><i class="bi bi-droplet text-info me-1"></i>Irrigation:</strong> ${esc(adv.irrigation || "-")}</div></div>
+            <div class="col-md-4"><div class="p-2 border rounded h-100"><strong><i class="bi bi-calendar-check text-warning me-1"></i>Season:</strong> ${esc(adv.season || "-")}</div></div>
+          `;
+        }
+
+        // Update stat cards and recent table live
+        const totalEl = document.getElementById("statTotalCount");
+        const imgCountEl = document.getElementById("statImageCount");
+        const latestCropEl = document.getElementById("statLatestCrop");
+        if (totalEl) totalEl.textContent = String((parseInt(totalEl.textContent, 10) || 0) + 1);
+        if (imgCountEl) imgCountEl.textContent = String((parseInt(imgCountEl.textContent, 10) || 0) + 1);
+        if (latestCropEl && data.recommended_crop) latestCropEl.textContent = data.recommended_crop;
+
+        const tbody = document.getElementById("dashboardRecentBody");
+        if (tbody) {
+          const emptyRow = tbody.querySelector('[data-empty-row="1"]');
+          if (emptyRow) emptyRow.remove();
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td class="small text-muted">${esc(data.created_at_display || "Just now")}</td>
+            <td>
+              <span class="badge bg-grad-green">${esc(data.mode_display || "Visual Soil Detection")}</span>
+              ${data.collection_method ? `<div class="small text-muted">${esc(data.collection_method)}</div>` : ""}
+            </td>
+            <td class="fw-semibold">${esc(data.soil_type)}</td>
+            <td>${Number(data.confidence || 0).toFixed(1)}%</td>
+            <td><span class="badge bg-grad-sky">${esc(data.recommended_crop)}</span></td>
+            <td>
+              <a href="${esc(data.detail_url)}" class="btn btn-sm btn-outline-success">View</a>
+              <a href="${esc(data.pdf_url)}" class="btn btn-sm btn-outline-secondary"><i class="bi bi-file-earmark-pdf"></i></a>
+            </td>
+          `;
+          tbody.prepend(tr);
+        }
+      },
+    });
+  }
+</script>
+{% endblock %}

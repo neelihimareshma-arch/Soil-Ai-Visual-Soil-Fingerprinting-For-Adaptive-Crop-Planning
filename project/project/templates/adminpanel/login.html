@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Admin Login - SoilPrint{% endblock %}
+
+{% block content %}
+<div class="auth-layout">
+  <aside class="auth-art-panel">
+    <span class="badge rounded-pill bg-white bg-opacity-10 text-white border border-light border-opacity-25 mb-3">SOILPRINT ADMIN</span>
+    <h2 class="display-6 fw-bold">A steady view of the whole growing system.</h2>
+    <p class="text-white-50">Manage field tools, datasets, users, and prediction activity from one workspace.</p>
+    <svg viewBox="0 0 360 245" role="img" aria-label="Layered fields and a growing plant">
+      <path d="M25 190c48-35 106-39 155-12 48 26 98 21 155-18v85H25Z" fill="#805943"/>
+      <path d="M25 219c61-18 105-9 155 2 52 11 104 0 155-12v36H25Z" fill="#c96e4e"/>
+      <path d="M179 175c2-35 2-59 0-83" fill="none" stroke="#a9c789" stroke-width="8" stroke-linecap="round"/>
+      <path d="M179 128c-28-3-43-18-48-38 25 0 44 9 52 29" fill="#a9c789"/>
+      <path d="M182 112c4-23 19-38 41-43 2 24-8 42-30 50" fill="#7fa271"/>
+      <path d="M30 181c47-29 92-29 137-3m27 6c47 17 95 8 136-21" fill="none" stroke="#dfb45e" stroke-opacity=".7" stroke-width="3" stroke-dasharray="7 8"/>
+    </svg>
+    <div class="auth-tagline"><img src="{% static 'icons/soilprint-mark.svg' %}" alt="" width="34" height="34"> Know your soil. Plan your crop.</div>
+  </aside>
+  <div class="auth-form-panel">
+    <div class="card-soil p-4">
+      <div class="text-center mb-3">
+        <span class="badge text-bg-warning text-dark px-3 py-2 mb-2"><i class="bi bi-shield-lock me-1"></i>Admin Console</span>
+        <h3 class="fw-bold">Admin Sign In</h3>
+        <p class="text-muted small">Manage dashboard, ThingSpeak sensors, datasets, users &amp; logs</p>
+      </div>
+      <form method="post" data-loading>
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="mb-3">
+            <label class="form-label fw-semibold" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+          </div>
+        {% endfor %}
+        <button type="submit" class="btn btn-soil w-100 py-2 fw-semibold">
+          <i class="bi bi-shield-check me-1"></i>Login to Admin Panel
+        </button>
+      </form>
+      <div class="text-center small text-muted mt-3">
+        Demo admin: <code>admin</code> / <code>admin123</code>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
