@@ -1,0 +1,1 @@
+# soil-Ai-Visual-Soil-Fingerprinting-For-Adaptive-Crop-Planning
