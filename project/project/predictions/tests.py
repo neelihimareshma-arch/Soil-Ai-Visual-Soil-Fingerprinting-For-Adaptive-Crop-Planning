@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import threading
@@ -17,7 +18,12 @@ from django.urls import reverse
 
 from accounts.models import User
 from assistant import llm_service
-from predictions.advisory_service import get_ai_crop_advisory, is_crop_in_static_advisory
+from predictions.advisory_service import (
+    AI_ADVICE_DISCLAIMER,
+    AI_ADVICE_LABEL,
+    AI_ADVICE_UNAVAILABLE_NOTE,
+    RATE_LIMIT_MAX_REQUESTS,
+)
 from predictions.camera import CameraValidationError, camera_manager, validate_camera_url
 from predictions.ml_service import model_registry, validate_uploaded_image
 from predictions.models import SoilPrediction
@@ -400,14 +406,20 @@ class AiCropAdvisoryTests(TestCase):
         self.farmer = User.objects.create_user(
             username="farmer_ai_adv", password="password123", role=User.Role.FARMER
         )
+        self.other_farmer = User.objects.create_user(
+            username="other_farmer_adv", password="password123", role=User.Role.FARMER
+        )
+        self.admin = User.objects.create_user(
+            username="admin_ai_adv", password="password123", role=User.Role.ADMIN
+        )
         self.client.login(username="farmer_ai_adv", password="password123")
 
     def tearDown(self):
         cache.clear()
 
-    def _make_pred(self, crop="Rice", soil_type="Alluvial Soil", confidence=91.2):
+    def _make_pred(self, crop="Rice", soil_type="Alluvial Soil", confidence=91.2, owner=None):
         return SoilPrediction.objects.create(
-            user=self.farmer,
+            user=owner or self.farmer,
             mode=SoilPrediction.Mode.IMAGE,
             soil_type=soil_type,
             crop_soil_type="Alluvial",
@@ -419,7 +431,10 @@ class AiCropAdvisoryTests(TestCase):
             rainfall=140.0,
             temperature=27.0,
             recommended_crop=crop,
-            top_crops=[{"crop": crop, "score": confidence, "season": "Kharif (June-November)"}],
+            top_crops=[
+                {"crop": crop, "score": confidence, "season": "Kharif (June-November)"},
+                {"crop": "Maize", "score": 41.0, "season": "Kharif/Rabi"},
+            ],
             advisory={
                 "fertilizer": "Apply balanced NPK and compost.",
                 "irrigation": "Irrigate at critical stages.",
@@ -428,123 +443,197 @@ class AiCropAdvisoryTests(TestCase):
             },
         )
 
-    def test_static_crop_does_not_call_gemini_automatically(self):
-        self.assertTrue(is_crop_in_static_advisory("Rice"))
-        pred = self._make_pred(crop="Rice")
+    @staticmethod
+    def _sample_ai_json(fert="Typical 90-110 kg/ha N in 3 splits (depends on local conditions)."):
+        return json.dumps({
+            "fertilizer_plan": fert,
+            "irrigation_schedule": "Maintain 2-4 cm moisture; drain before harvest.",
+            "sowing_window": "Kharif: June-July depending on monsoon onset.",
+            "pest_and_disease": "Watch for stem borer and leaf blast.",
+            "soil_improvement_tip": "Incorporate 5-8 t/ha compost before puddling.",
+            "safety_note": "Ranges vary with variety; confirm with local agriculture officer.",
+            "crop_notes": [
+                {
+                    "crop": "Rice",
+                    "fertilizer": "90-110 kg/ha N split doses",
+                    "irrigation": "Alternate wetting and drying",
+                    "season": "June-July",
+                    "pest_watch": "Stem borer",
+                }
+            ],
+        })
 
-        with patch("google.genai.Client") as client_factory:
-            res = get_ai_crop_advisory(pred, language="en-US", force_ai=False)
-            detail = self.client.get(reverse("predictions:detail", args=[pred.id]))
-
-        self.assertFalse(res["is_ai"])
-        self.assertEqual(res["source"], "static")
-        client_factory.assert_not_called()
-        self.assertEqual(detail.status_code, 200)
-        self.assertContains(detail, "Get detailed AI advice")
-        self.assertContains(detail, "Apply balanced NPK and compost.")
-
-    def test_uncovered_crop_calls_gemini_and_caches_per_crop_soil_language(self):
-        self.assertFalse(is_crop_in_static_advisory("Coffee"))
-        pred = self._make_pred(crop="Coffee", soil_type="Laterite Soil", confidence=86.4)
-
+    def test_successful_structured_json_persistence_ui_and_pdf(self):
+        pred = self._make_pred(crop="Rice", soil_type="Alluvial Soil", confidence=91.2)
+        dirty_json = json.dumps({
+            "fertilizer_plan": "<b>Apply</b> 90-110 kg/ha N in 3 splits <script>alert(1)</script> (depends on local variety).",
+            "irrigation_schedule": "Irrigate every 5-7 days based on local rainfall.",
+            "sowing_window": "Kharif (June-July) depending on monsoon.",
+            "pest_and_disease": "Monitor stem borer and blast.",
+            "soil_improvement_tip": "Add 5 t/ha well-rotted FYM.",
+            "safety_note": "Typical ranges only; confirm with local agriculture officer.",
+            "crop_notes": [
+                {
+                    "crop": "Rice",
+                    "fertilizer": "90-110 kg/ha N",
+                    "irrigation": "AWD schedule",
+                    "season": "Kharif",
+                    "pest_watch": "Stem borer",
+                }
+            ],
+        })
         fake_client = SimpleNamespace(models=SimpleNamespace(
-            generate_content=Mock(return_value=SimpleNamespace(
-                text="**Fertilizer:** Apply 60:40:40 NPK with compost.\nIrrigation: Drip twice weekly.\nSeason: Monsoon."
-            )),
+            generate_content=Mock(return_value=SimpleNamespace(text=dirty_json)),
+        ))
+        sensor_payload = {
+            "ok": True,
+            "channel_name": "Plot Alpha",
+            "status_label": "Online",
+            "last_updated_display": "just now",
+            "latest": {"soil_moisture": 45.0, "temperature": 27.5, "humidity": 68.0, "ph": 6.4, "N": 90, "P": 44, "K": 48, "rainfall": 135},
+        }
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("GEMINI_API_KEY=AIza_struct_key_11\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
+            with patch("assistant.llm_service.get_env_path", return_value=env_file), \
+                 patch.dict(os.environ, {}, clear=True), \
+                 patch("google.genai.Client", return_value=fake_client), \
+                 patch("thingspeak.service.get_farmer_sensor_payload", return_value=sensor_payload), \
+                 patch.object(llm_service, "_working_mode", None), \
+                 patch.object(llm_service, "_working_model", None), \
+                 patch.object(llm_service, "_working_key_fingerprint", None):
+                resp = self.client.post(
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "en-US"},
+                    content_type="application/json",
+                )
+                # Second call for same (prediction, language) must NOT hit API again
+                resp2 = self.client.post(
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "en-US"},
+                    content_type="application/json",
+                )
+
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["is_ai"])
+        self.assertFalse(data["cached"])
+        self.assertEqual(data["label"], AI_ADVICE_LABEL)
+        self.assertEqual(data["disclaimer"], AI_ADVICE_DISCLAIMER)
+        self.assertEqual(data["advisory"]["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(data["advisory"]["language"], "en-US")
+        self.assertNotIn("<script>", data["advisory"]["fertilizer_plan"])
+        self.assertNotIn("<b>", data["advisory"]["fertilizer_plan"])
+        self.assertIn("90-110 kg/ha N", data["advisory"]["fertilizer_plan"])
+
+        self.assertTrue(resp2.json()["cached"])
+        self.assertEqual(fake_client.models.generate_content.call_count, 1)
+
+        # Verify JSON response_mime_type and real prompt inputs
+        call_kwargs = fake_client.models.generate_content.call_args.kwargs
+        self.assertEqual(call_kwargs["config"].response_mime_type, "application/json")
+        self.assertIsNotNone(call_kwargs["config"].response_schema)
+        prompt_sent = call_kwargs["contents"]
+        self.assertIn("Rice", prompt_sent)
+        self.assertIn("Alluvial Soil", prompt_sent)
+        self.assertIn("91.2%", prompt_sent)
+        self.assertIn("92.5", prompt_sent)
+        self.assertIn("68.0%", prompt_sent)  # ThingSpeak humidity
+
+        # Stored in prediction.advisory and visible in detail, history, admin logs, and PDF
+        pred.refresh_from_db()
+        self.assertIn("en-US", pred.advisory["ai_by_language"])
+
+        detail_resp = self.client.get(reverse("predictions:detail", args=[pred.id]))
+        self.assertContains(detail_resp, AI_ADVICE_LABEL)
+        self.assertContains(detail_resp, "90-110 kg/ha N")
+        self.assertContains(detail_resp, AI_ADVICE_DISCLAIMER)
+
+        hist_resp = self.client.get(reverse("predictions:history"))
+        self.assertContains(hist_resp, AI_ADVICE_LABEL)
+        self.assertContains(hist_resp, "90-110 kg/ha N")
+
+        pdf_resp = self.client.get(reverse("predictions:pdf_report", args=[pred.id]))
+        self.assertEqual(pdf_resp.status_code, 200)
+        pdf_bytes = b"".join(pdf_resp.streaming_content)
+        import pdfplumber
+        with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+            pdf_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+        self.assertIn(AI_ADVICE_LABEL, pdf_text)
+        self.assertIn("90-110 kg/ha N", pdf_text)
+        self.assertIn(AI_ADVICE_DISCLAIMER, pdf_text)
+
+        self.client.logout()
+        self.client.login(username="admin_ai_adv", password="password123")
+        logs_resp = self.client.get(reverse("adminpanel:logs"))
+        self.assertContains(logs_resp, AI_ADVICE_LABEL)
+        self.assertContains(logs_resp, "90-110 kg/ha N")
+
+    def test_invalid_json_falls_back_to_static_advisory(self):
+        pred = self._make_pred()
+        fake_client = SimpleNamespace(models=SimpleNamespace(
+            generate_content=Mock(return_value=SimpleNamespace(text="{not valid json")),
         ))
         with tempfile.TemporaryDirectory() as tmpdir:
             env_file = Path(tmpdir) / ".env"
-            env_file.write_text("GEMINI_API_KEY=AIza_test_advisory_11\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
+            env_file.write_text("GEMINI_API_KEY=AIza_bad_json_22\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
             with patch("assistant.llm_service.get_env_path", return_value=env_file), \
                  patch.dict(os.environ, {}, clear=True), \
                  patch("google.genai.Client", return_value=fake_client), \
                  patch.object(llm_service, "_working_mode", None), \
                  patch.object(llm_service, "_working_model", None), \
                  patch.object(llm_service, "_working_key_fingerprint", None):
-                res1 = get_ai_crop_advisory(pred, language="en-US", force_ai=False)
-                # Second call for same (crop, soil_type, language) must hit cache
-                res2 = get_ai_crop_advisory(pred, language="en-US", force_ai=False)
-                detail = self.client.get(reverse("predictions:detail", args=[pred.id]))
+                resp = self.client.post(
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "en-US"},
+                    content_type="application/json",
+                )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertFalse(data["is_ai"])
+        self.assertEqual(data["error_code"], "invalid_json")
+        self.assertEqual(data["label"], AI_ADVICE_UNAVAILABLE_NOTE)
+        self.assertEqual(data["static_advisory"]["fertilizer"], "Apply balanced NPK and compost.")
 
-        self.assertTrue(res1["is_ai"])
-        self.assertFalse(res1["cached"])
-        self.assertEqual(res1["label"], "AI-generated advice")
-        self.assertNotIn("**", res1["advice_text"])
-        self.assertTrue(res2["is_ai"])
-        self.assertTrue(res2["cached"])
-        self.assertEqual(fake_client.models.generate_content.call_count, 1)
+    def test_api_failure_falls_back_and_429_503_retries_once(self):
+        pred = self._make_pred()
 
-        prompt_sent = fake_client.models.generate_content.call_args.kwargs["contents"]
-        self.assertIn("Coffee", prompt_sent)
-        self.assertIn("Laterite Soil", prompt_sent)
-        self.assertIn("86.4%", prompt_sent)
-        self.assertIn("92.5", prompt_sent)
-        self.assertIn("6.40", prompt_sent)
-        self.assertIn("Apply balanced NPK and compost.", prompt_sent)
-        self.assertIn("English", prompt_sent)
+        class RetryableErr(Exception):
+            def __init__(self, code, msg):
+                super().__init__(msg)
+                self.code = code
 
-        self.assertContains(detail, "AI-generated advice")
-        self.assertNotContains(detail, "AIza_test_advisory_11")
-
-    def test_button_endpoint_uses_language_caches_and_falls_back_on_error(self):
-        pred = self._make_pred(crop="Rice", soil_type="Black Soil", confidence=90.0)
-
-        fake_client = SimpleNamespace(models=SimpleNamespace(
+        # 503 once -> succeeds on single retry
+        retry_client = SimpleNamespace(models=SimpleNamespace(
             generate_content=Mock(side_effect=[
-                SimpleNamespace(text="వరి పంటకు సమతుల్య ఎరువులు మరియు తగినంత నీరు అందించండి."),
-                SimpleNamespace(text="धान की फसल के लिए संतुलित खाद और सिंचाई करें।"),
+                RetryableErr(503, "503 UNAVAILABLE"),
+                SimpleNamespace(text=self._sample_ai_json("Retry worked 80-100 kg/ha N.")),
             ]),
         ))
         with tempfile.TemporaryDirectory() as tmpdir:
             env_file = Path(tmpdir) / ".env"
-            env_file.write_text("GEMINI_API_KEY=AIza_btn_secret_22\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
+            env_file.write_text("GEMINI_API_KEY=AIza_retry_key_33\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
             with patch("assistant.llm_service.get_env_path", return_value=env_file), \
                  patch.dict(os.environ, {}, clear=True), \
-                 patch("google.genai.Client", return_value=fake_client), \
+                 patch("google.genai.Client", return_value=retry_client), \
                  patch.object(llm_service, "_working_mode", None), \
                  patch.object(llm_service, "_working_model", None), \
                  patch.object(llm_service, "_working_key_fingerprint", None):
-                r_te_1 = self.client.post(
-                    reverse("predictions:ai_advice", args=[pred.id]),
-                    data={"language": "te-IN"},
+                r_ok = self.client.post(
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "en-US"},
                     content_type="application/json",
                 )
-                r_te_2 = self.client.post(
-                    reverse("predictions:ai_advice", args=[pred.id]),
-                    data={"language": "te-IN"},
-                    content_type="application/json",
-                )
-                r_hi = self.client.post(
-                    reverse("predictions:ai_advice", args=[pred.id]),
-                    data={"language": "hi-IN"},
-                    content_type="application/json",
-                )
+        self.assertTrue(r_ok.json()["is_ai"])
+        self.assertEqual(retry_client.models.generate_content.call_count, 2)
 
-        self.assertEqual(r_te_1.status_code, 200)
-        self.assertTrue(r_te_1.json()["is_ai"])
-        self.assertFalse(r_te_1.json()["cached"])
-        self.assertEqual(r_te_1.json()["label"], "AI-generated advice")
-        self.assertIn("వరి", r_te_1.json()["advice_text"])
-
-        self.assertTrue(r_te_2.json()["cached"])
-        self.assertEqual(r_te_2.json()["advice_text"], r_te_1.json()["advice_text"])
-
-        self.assertTrue(r_hi.json()["is_ai"])
-        self.assertFalse(r_hi.json()["cached"])
-        self.assertIn("धान", r_hi.json()["advice_text"])
-        self.assertEqual(fake_client.models.generate_content.call_count, 2)
-
-        # API failure must fall back to static advisory cleanly without leaking key
-        cache.clear()
-        class AuthErr(Exception):
-            code = 401
-
+        # Auth error falls back to static advisory and never leaks key
         bad_client = SimpleNamespace(models=SimpleNamespace(
-            generate_content=Mock(side_effect=AuthErr("Bad key AIza_secret_never_leak_99")),
+            generate_content=Mock(side_effect=RetryableErr(401, "Rejected AIza_never_leak_77")),
         ))
         with tempfile.TemporaryDirectory() as tmpdir:
             env_file = Path(tmpdir) / ".env"
-            env_file.write_text("GEMINI_API_KEY=AIza_secret_never_leak_99\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
+            env_file.write_text("GEMINI_API_KEY=AIza_never_leak_77\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
             with patch("assistant.llm_service.get_env_path", return_value=env_file), \
                  patch.dict(os.environ, {}, clear=True), \
                  patch("google.genai.Client", return_value=bad_client), \
@@ -552,51 +641,92 @@ class AiCropAdvisoryTests(TestCase):
                  patch.object(llm_service, "_working_model", None), \
                  patch.object(llm_service, "_working_key_fingerprint", None):
                 r_fail = self.client.post(
-                    reverse("predictions:ai_advice", args=[pred.id]),
-                    data={"language": "en-US"},
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "te-IN"},
                     content_type="application/json",
                 )
         self.assertEqual(r_fail.status_code, 200)
         fail_data = r_fail.json()
         self.assertFalse(fail_data["is_ai"])
-        self.assertIn("Apply balanced NPK and compost.", fail_data["advice_text"])
-        self.assertNotIn("AIza_secret_never_leak_99", str(fail_data))
+        self.assertEqual(fail_data["label"], AI_ADVICE_UNAVAILABLE_NOTE)
+        self.assertEqual(fail_data["static_advisory"]["fertilizer"], "Apply balanced NPK and compost.")
+        self.assertNotIn("AIza_never_leak_77", str(fail_data))
 
-    def test_detect_ajax_returns_ai_advice_for_uncovered_crop(self):
-        img = SimpleUploadedFile("soil_detect.jpg", _make_sample_soil_jpeg(), content_type="image/jpeg")
-        ml_res = {
-            "soil_type": "Red Soil",
-            "crop_soil_type": "Red",
-            "confidence": 87.5,
-            "params": {"nitrogen": 60.0, "phosphorus": 40.0, "potassium": 42.0, "ph": 6.2, "rainfall": 110.0, "temperature": 25.0},
-            "recommended_crop": "Coffee",
-            "top_3_crops": [{"crop": "Coffee", "score": 87.5, "season": "Kharif"}],
-            "fingerprint": {"dominant_colors": [], "glcm": {}, "radar": {"labels": [], "scores": []}},
-            "advisory": {"fertilizer": "Static fert", "irrigation": "Static irr", "season": "Static season"},
-        }
+    def test_language_regeneration_and_rate_limit(self):
+        pred = self._make_pred()
+        te_json = json.dumps({
+            "fertilizer_plan": "వరి పంటకు 90-110 kg/ha నత్రజని విడతల వారీగా వేయండి.",
+            "irrigation_schedule": "నీటి నిల్వ 2-4 సెం.మీ ఉంచండి.",
+            "sowing_window": "ఖరీఫ్ (జూన్-జూలై).",
+            "pest_and_disease": "కాండం తొలుచు పురుగు గమనించండి.",
+            "soil_improvement_tip": "ఎకరాకు 5 టన్నుల కంపోస్ట్ వేయండి.",
+            "safety_note": "స్థానిక వ్యవసాయ అధికారిని సంప్రదించండి.",
+            "crop_notes": [],
+        })
         fake_client = SimpleNamespace(models=SimpleNamespace(
-            generate_content=Mock(return_value=SimpleNamespace(text="Coffee thrives in well-drained Red Soil with shade.")),
+            generate_content=Mock(return_value=SimpleNamespace(text=te_json)),
         ))
-        with tempfile.TemporaryDirectory() as tmp_media, \
-             tempfile.TemporaryDirectory() as tmp_env, \
-             override_settings(MEDIA_ROOT=tmp_media):
-            env_file = Path(tmp_env) / ".env"
-            env_file.write_text("GEMINI_API_KEY=AIza_detect_key_33\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
-            with patch.object(model_registry, "predict_soil_image", return_value=ml_res), \
-                 patch("assistant.llm_service.get_env_path", return_value=env_file), \
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("GEMINI_API_KEY=AIza_te_key_44\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
+            with patch("assistant.llm_service.get_env_path", return_value=env_file), \
                  patch.dict(os.environ, {}, clear=True), \
                  patch("google.genai.Client", return_value=fake_client), \
                  patch.object(llm_service, "_working_mode", None), \
                  patch.object(llm_service, "_working_model", None), \
                  patch.object(llm_service, "_working_key_fingerprint", None):
-                resp = self.client.post(
-                    reverse("predictions:detect"),
-                    {"image": img, "collection_method": "Image Upload", "language": "en-US"},
-                    HTTP_X_REQUESTED_WITH="XMLHttpRequest",
+                r_te = self.client.post(
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "te-IN"},
+                    content_type="application/json",
                 )
-        self.assertEqual(resp.status_code, 200)
-        payload = resp.json()
-        self.assertTrue(payload["ai_advisory"]["is_ai"])
-        self.assertEqual(payload["ai_advisory"]["label"], "AI-generated advice")
-        self.assertIn("Coffee thrives", payload["ai_advisory"]["advice_text"])
-        self.assertTrue(payload["ai_advice_url"].endswith("/ai-advice/"))
+        self.assertEqual(r_te.status_code, 200)
+        self.assertTrue(r_te.json()["is_ai"])
+        self.assertIn("వరి", r_te.json()["advisory"]["fertilizer_plan"])
+
+        # Per-user rate limit (10/min)
+        cache.set(f"soilprint:ai_advisory_rl:{self.farmer.id}", RATE_LIMIT_MAX_REQUESTS, 60)
+        r_rl = self.client.post(
+            reverse("predictions:ai_advisory", args=[pred.id]),
+            data={"language": "hi-IN"},
+            content_type="application/json",
+        )
+        self.assertEqual(r_rl.status_code, 429)
+        self.assertFalse(r_rl.json()["is_ai"])
+        self.assertEqual(r_rl.json()["error_code"], "rate_limited")
+
+    def test_permission_check_blocks_other_user_allows_admin(self):
+        pred = self._make_pred(owner=self.farmer)
+
+        # Another farmer cannot generate for my prediction
+        self.client.logout()
+        self.client.login(username="other_farmer_adv", password="password123")
+        r_forbidden = self.client.post(
+            reverse("predictions:ai_advisory", args=[pred.id]),
+            data={"language": "en-US"},
+            content_type="application/json",
+        )
+        self.assertEqual(r_forbidden.status_code, 403)
+
+        # Admin is allowed
+        self.client.logout()
+        self.client.login(username="admin_ai_adv", password="password123")
+        fake_client = SimpleNamespace(models=SimpleNamespace(
+            generate_content=Mock(return_value=SimpleNamespace(text=self._sample_ai_json("Admin check 80-100 kg/ha N."))),
+        ))
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text("GEMINI_API_KEY=AIza_admin_ok_55\nGEMINI_MODEL=gemini-3.5-flash-lite\n", encoding="utf-8")
+            with patch("assistant.llm_service.get_env_path", return_value=env_file), \
+                 patch.dict(os.environ, {}, clear=True), \
+                 patch("google.genai.Client", return_value=fake_client), \
+                 patch.object(llm_service, "_working_mode", None), \
+                 patch.object(llm_service, "_working_model", None), \
+                 patch.object(llm_service, "_working_key_fingerprint", None):
+                r_admin = self.client.post(
+                    reverse("predictions:ai_advisory", args=[pred.id]),
+                    data={"language": "en-US"},
+                    content_type="application/json",
+                )
+        self.assertEqual(r_admin.status_code, 200)
+        self.assertTrue(r_admin.json()["is_ai"])

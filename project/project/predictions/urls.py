@@ -16,6 +16,7 @@ urlpatterns = [
     path("camera/ip/capture/", views.ip_camera_capture_view, name="ip_camera_capture"),
     path("history/", views.history_view, name="history"),
     path("predictions/<int:pk>/", views.detail_view, name="detail"),
-    path("predictions/<int:pk>/ai-advice/", views.ai_advice_view, name="ai_advice"),
+    path("predictions/<int:pk>/ai-advisory/", views.ai_advisory_view, name="ai_advisory"),
+    path("predictions/<int:pk>/ai-advice/", views.ai_advisory_view, name="ai_advice"),
     path("predictions/<int:pk>/report.pdf", views.pdf_report_view, name="pdf_report"),
 ]

@@ -213,8 +213,12 @@
   <!-- Top 3 Crops + Advisory Tips -->
   <h5 class="fw-bold mb-3"><span class="badge bg-grad-orange me-2">3</span>Top 3 Recommended Crops &amp; Action Plan</h5>
   <div id="topCropsList" class="row g-3 mb-4"></div>
-  <div id="advisoryTipsGrid" class="row g-3"></div>
-  {% include "predictions/_ai_advice_panel.html" with panel_id="detectAiAdvicePanel" %}
+  <div id="detectAdvisoryWrapper" class="glass-card p-3">
+    <div data-ai-role="static-box">
+      <div id="advisoryTipsGrid" class="row g-3"></div>
+    </div>
+    {% include "predictions/_ai_advice_panel.html" with lang_select_id="detectAiLangSelect" %}
+  </div>
 </div>
 {% endblock %}
 

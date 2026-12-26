@@ -4,6 +4,7 @@ from collections import Counter
 
 from PIL import Image
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -12,6 +13,12 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.decorators import farmer_required
+from assistant.llm_service import LANGUAGE_NAMES
+from .advisory_service import (
+    AI_ADVICE_DISCLAIMER,
+    get_or_generate_dynamic_advisory,
+    get_stored_ai_advisory,
+)
 from .camera import (
     EXAMPLE_CAMERA_URL,
     CameraConnectionError,
@@ -19,7 +26,6 @@ from .camera import (
     camera_manager,
     validate_camera_url,
 )
-from .advisory_service import get_ai_crop_advisory
 from .forms import ManualPredictionForm
 from .ml_service import model_registry, validate_uploaded_image
 from .models import SoilPrediction
@@ -138,17 +144,19 @@ def predict_view(request):
                 sensor_note = "Could not fetch sensor data."
         form = ManualPredictionForm(initial=initial)
 
+    stored_ai = get_stored_ai_advisory(result_prediction) if result_prediction else None
+    stored_by_lang = ((result_prediction.advisory or {}).get("ai_by_language") or {}) if result_prediction else {}
+
     return render(
         request,
         "predictions/predict.html",
         {
             "form": form,
             "prediction": result_prediction,
-            "ai_advisory": (
-                get_ai_crop_advisory(result_prediction, language=request.GET.get("language") or "en-US", force_ai=False)
-                if result_prediction
-                else None
-            ),
+            "stored_ai_advisory": stored_ai,
+            "stored_ai_by_language_json": json.dumps(stored_by_lang),
+            "ai_languages": list(LANGUAGE_NAMES.items()),
+            "ai_disclaimer": AI_ADVICE_DISCLAIMER,
             "autofill_enabled": autofill_enabled,
             "sensor_note": sensor_note,
         },
@@ -251,8 +259,6 @@ def detect_view(request):
             )
 
         if is_ajax:
-            req_lang = (request.POST.get("language") or "en-US").strip()
-            ai_advisory = get_ai_crop_advisory(pred, language=req_lang, force_ai=False)
             return JsonResponse({
                 "id": pred.id,
                 "image_url": pred.image.url,
@@ -274,8 +280,8 @@ def detect_view(request):
                 "recommended_crop": pred.recommended_crop,
                 "top_3_crops": pred.top_crops,
                 "advisory": pred.advisory,
-                "ai_advisory": ai_advisory,
-                "ai_advice_url": reverse("predictions:ai_advice", args=[pred.id]),
+                "ai_advisory_url": reverse("predictions:ai_advisory", args=[pred.id]),
+                "ai_disclaimer": AI_ADVICE_DISCLAIMER,
                 "pdf_url": reverse("predictions:pdf_report", args=[pred.id]),
                 "detail_url": reverse("predictions:detail", args=[pred.id]),
             })
@@ -288,6 +294,8 @@ def detect_view(request):
         {
             "model_ready": model_registry.ensure_loaded(silent=True),
             "example_camera_url": EXAMPLE_CAMERA_URL,
+            "ai_languages": list(LANGUAGE_NAMES.items()),
+            "ai_disclaimer": AI_ADVICE_DISCLAIMER,
         },
     )
 
@@ -308,33 +316,43 @@ def history_view(request):
         qs = qs.filter(soil_type__icontains=query) | qs.filter(recommended_crop__icontains=query)
         qs = qs.filter(user=request.user)
 
+    items = list(qs)
+    for item in items:
+        item.stored_ai_advisory = get_stored_ai_advisory(item)
+
     return render(
         request,
         "predictions/history.html",
-        {"predictions": qs, "mode": mode, "query": query},
+        {"predictions": items, "mode": mode, "query": query},
     )
 
 
 @farmer_required
 def detail_view(request, pk: int):
     pred = get_object_or_404(SoilPrediction, pk=pk, user=request.user)
-    req_lang = (request.GET.get("language") or "en-US").strip()
-    ai_advisory = get_ai_crop_advisory(pred, language=req_lang, force_ai=False)
+    stored_ai = get_stored_ai_advisory(pred)
+    stored_by_lang = (pred.advisory or {}).get("ai_by_language") or {}
     return render(
         request,
         "predictions/detail.html",
         {
             "prediction": pred,
-            "ai_advisory": ai_advisory,
+            "stored_ai_advisory": stored_ai,
+            "stored_ai_by_language_json": json.dumps(stored_by_lang),
+            "ai_languages": list(LANGUAGE_NAMES.items()),
+            "ai_disclaimer": AI_ADVICE_DISCLAIMER,
             "fingerprint_json": json.dumps(pred.fingerprint or {}),
         },
     )
 
 
-@farmer_required
+@login_required
 @require_POST
-def ai_advice_view(request, pk: int):
-    pred = get_object_or_404(SoilPrediction, pk=pk, user=request.user)
+def ai_advisory_view(request, pk: int):
+    pred = get_object_or_404(SoilPrediction, pk=pk)
+    if not (request.user.is_admin_role or pred.user_id == request.user.id):
+        return JsonResponse({"error": "Permission denied."}, status=403)
+
     lang = (request.POST.get("language") or "").strip()
     if not lang and request.body:
         try:
@@ -342,8 +360,10 @@ def ai_advice_view(request, pk: int):
             lang = (body.get("language") or "").strip()
         except (UnicodeDecodeError, json.JSONDecodeError):
             lang = ""
-    res = get_ai_crop_advisory(pred, language=lang or "en-US", force_ai=True)
-    return JsonResponse(res)
+
+    res = get_or_generate_dynamic_advisory(pred, user=request.user, language=lang or "en-US")
+    status_code = 429 if res.get("error_code") == "rate_limited" else 200
+    return JsonResponse(res, status=status_code)
 
 
 def pdf_report_view(request, pk: int):

@@ -66,14 +66,15 @@
         {% endfor %}
 
         <h6 class="fw-bold text-muted text-uppercase small mt-4 mb-2">Agronomic Plan</h6>
-        <div class="p-3 rounded bg-body-tertiary border small">
-          <p class="mb-2"><strong><i class="bi bi-droplet-half text-primary me-1"></i>Irrigation:</strong> {{ prediction.advisory.irrigation }}</p>
-          <p class="mb-2"><strong><i class="bi bi-bag-plus text-success me-1"></i>Fertilizer:</strong> {{ prediction.advisory.fertilizer }}</p>
-          <p class="mb-0"><strong><i class="bi bi-calendar-event text-warning me-1"></i>Sowing Season:</strong> {{ prediction.advisory.season }}</p>
-        </div>
+        <div id="predictAdvisoryWrapper">
+          <div data-ai-role="static-box" class="p-3 rounded bg-body-tertiary border small {% if stored_ai_advisory %}d-none{% endif %}">
+            <p class="mb-2"><strong><i class="bi bi-droplet-half text-primary me-1"></i>Irrigation:</strong> {{ prediction.advisory.irrigation }}</p>
+            <p class="mb-2"><strong><i class="bi bi-bag-plus text-success me-1"></i>Fertilizer:</strong> {{ prediction.advisory.fertilizer }}</p>
+            <p class="mb-0"><strong><i class="bi bi-calendar-event text-warning me-1"></i>Sowing Season:</strong> {{ prediction.advisory.season }}</p>
+          </div>
 
-        {% url 'predictions:ai_advice' prediction.id as predict_ai_url %}
-        {% include "predictions/_ai_advice_panel.html" with panel_id="predictAiAdvicePanel" ai_advice_url=predict_ai_url ai_advisory=ai_advisory %}
+          {% include "predictions/_ai_advice_panel.html" with lang_select_id="predictAiLangSelect" %}
+        </div>
       </div>
     {% else %}
       <div class="card-soil p-5 text-center text-muted h-100 d-flex flex-column justify-content-center">
@@ -89,9 +90,11 @@
 {% block extra_js %}
 {% if prediction %}
 <script>
-  window.SoilPrintAiAdvice?.bind(
-    document.getElementById("predictAiAdvicePanel"),
-    () => "{% url 'predictions:ai_advice' prediction.id %}"
+  const storedPredictAiByLang = {{ stored_ai_by_language_json|safe }};
+  window.SoilPrintAiAdvice?.init(
+    document.getElementById("predictAdvisoryWrapper"),
+    () => "{% url 'predictions:ai_advisory' prediction.id %}",
+    storedPredictAiByLang
   );
 </script>
 {% endif %}

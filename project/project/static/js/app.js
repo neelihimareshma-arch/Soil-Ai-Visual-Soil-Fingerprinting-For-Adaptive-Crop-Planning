@@ -206,91 +206,145 @@
   }
 
   window.SoilPrintAiAdvice = {
-    render(root, payload) {
-      if (!root) return;
-      const box = root.querySelector('[data-ai-role="output-box"]');
+    _renderAiFields(root, adv) {
+      const aiBox = root.querySelector('[data-ai-role="ai-box"]');
+      const staticBox = root.querySelector('[data-ai-role="static-box"]');
       const badge = root.querySelector('[data-ai-role="badge"]');
-      const meta = root.querySelector('[data-ai-role="meta"]');
-      const body = root.querySelector('[data-ai-role="body"]');
-      if (!box || !badge || !body) return;
+      const statusEl = root.querySelector('[data-ai-role="status"]');
+      if (!aiBox || !adv) return;
 
-      if (!payload || !payload.advice_text) {
-        box.classList.add("d-none");
-        body.textContent = "";
-        if (meta) meta.textContent = "";
+      ["fertilizer_plan", "irrigation_schedule", "sowing_window", "pest_and_disease", "soil_improvement_tip", "safety_note"].forEach((key) => {
+        const el = aiBox.querySelector(`[data-ai-field="${key}"]`);
+        if (el) el.textContent = adv[key] || "";
+      });
+
+      const notesEl = aiBox.querySelector('[data-ai-role="crop-notes"]');
+      if (notesEl) {
+        notesEl.innerHTML = "";
+        const notes = Array.isArray(adv.crop_notes) ? adv.crop_notes : [];
+        if (notes.length) {
+          const wrap = document.createElement("div");
+          wrap.className = "border rounded p-2 bg-body-tertiary";
+          const hdr = document.createElement("div");
+          hdr.className = "fw-bold mb-1";
+          hdr.textContent = "Per-Crop Notes";
+          wrap.appendChild(hdr);
+          notes.forEach((cn) => {
+            const row = document.createElement("div");
+            row.className = "mb-1";
+            const strong = document.createElement("strong");
+            strong.textContent = `${cn.crop || ""}: `;
+            row.appendChild(strong);
+            row.appendChild(
+              document.createTextNode(
+                `${cn.fertilizer || ""} | ${cn.irrigation || ""} | ${cn.season || ""} | Pests: ${cn.pest_watch || ""}`
+              )
+            );
+            wrap.appendChild(row);
+          });
+          notesEl.appendChild(wrap);
+        }
+      }
+
+      if (staticBox) staticBox.classList.add("d-none");
+      aiBox.classList.remove("d-none");
+      if (badge) {
+        badge.className = "badge text-bg-primary";
+        badge.textContent = "AI-generated advice";
+      }
+      if (statusEl) {
+        const langName = adv.language_name || adv.language || "";
+        const modelName = adv.model ? ` · ${adv.model}` : "";
+        statusEl.textContent = `${langName}${modelName}`;
+      }
+    },
+
+    _showFallback(root, message) {
+      const aiBox = root.querySelector('[data-ai-role="ai-box"]');
+      const staticBox = root.querySelector('[data-ai-role="static-box"]');
+      const badge = root.querySelector('[data-ai-role="badge"]');
+      const statusEl = root.querySelector('[data-ai-role="status"]');
+      if (aiBox) aiBox.classList.add("d-none");
+      if (staticBox) staticBox.classList.remove("d-none");
+      if (badge) {
+        badge.className = "badge text-bg-secondary";
+        badge.textContent = "Standard advisory";
+      }
+      if (statusEl) {
+        statusEl.textContent = message || "AI advice unavailable, showing standard advisory";
+      }
+    },
+
+    resetToStatic(root) {
+      if (!root) return;
+      const aiBox = root.querySelector('[data-ai-role="ai-box"]');
+      const staticBox = root.querySelector('[data-ai-role="static-box"]');
+      const badge = root.querySelector('[data-ai-role="badge"]');
+      const statusEl = root.querySelector('[data-ai-role="status"]');
+      if (aiBox) aiBox.classList.add("d-none");
+      if (staticBox) staticBox.classList.remove("d-none");
+      if (badge) {
+        badge.className = "badge text-bg-secondary";
+        badge.textContent = "Standard advisory";
+      }
+      if (statusEl) statusEl.textContent = "";
+    },
+
+    async fetchForLanguage(root, endpoint, lang, storedByLang) {
+      if (!root || !endpoint) return;
+      if (storedByLang && storedByLang[lang]) {
+        this._renderAiFields(root, storedByLang[lang]);
         return;
       }
 
-      box.classList.remove("d-none");
-      if (payload.is_ai) {
-        badge.className = "badge text-bg-primary";
-        badge.textContent = "AI-generated advice";
-        if (meta) {
-          meta.textContent = payload.cached ? "Cached" : "";
+      const statusEl = root.querySelector('[data-ai-role="status"]');
+      if (statusEl) statusEl.textContent = "Generating AI advice...";
+
+      try {
+        const resp = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCsrfFromCookie(),
+            "X-Requested-With": "XMLHttpRequest",
+          },
+          body: JSON.stringify({ language: lang }),
+        });
+        const data = await resp.json();
+        if (resp.ok && data && data.is_ai && data.advisory) {
+          if (storedByLang) storedByLang[lang] = data.advisory;
+          this._renderAiFields(root, data.advisory);
+        } else {
+          this._showFallback(root, (data && data.label) || "AI advice unavailable, showing standard advisory");
         }
-      } else {
-        badge.className = "badge text-bg-secondary";
-        badge.textContent = "Static advisory (fallback)";
-        if (meta) {
-          meta.textContent = "Live AI unavailable — showing static advisory.";
-        }
+      } catch (_) {
+        this._showFallback(root, "AI advice unavailable, showing standard advisory");
       }
-      body.textContent = payload.advice_text;
     },
 
-    reset(root) {
-      if (!root) return;
-      const box = root.querySelector('[data-ai-role="output-box"]');
-      const body = root.querySelector('[data-ai-role="body"]');
-      const meta = root.querySelector('[data-ai-role="meta"]');
-      if (box) box.classList.add("d-none");
-      if (body) body.textContent = "";
-      if (meta) meta.textContent = "";
-    },
-
-    bind(root, getUrlFn) {
+    init(root, getEndpointFn, storedByLang = {}) {
       if (!root) return;
       const langSelect = root.querySelector('[data-ai-role="lang-select"]');
-      const triggerBtn = root.querySelector('[data-ai-role="trigger-btn"]');
-
-      if (langSelect) {
-        const saved = localStorage.getItem("soilprint_chat_lang");
-        if (saved && Array.from(langSelect.options).some((o) => o.value === saved)) {
-          langSelect.value = saved;
-        }
+      const savedLang = localStorage.getItem("soilprint_chat_lang");
+      if (langSelect && savedLang && Array.from(langSelect.options).some((o) => o.value === savedLang)) {
+        langSelect.value = savedLang;
       }
 
-      if (!triggerBtn || triggerBtn.dataset.bound === "1") return;
-      triggerBtn.dataset.bound = "1";
+      const activeLang = langSelect ? langSelect.value : "en-US";
+      const endpoint = typeof getEndpointFn === "function" ? getEndpointFn() : root.dataset.aiEndpoint;
 
-      triggerBtn.addEventListener("click", async () => {
-        const endpoint = typeof getUrlFn === "function" ? getUrlFn() : root.dataset.aiEndpoint;
-        if (!endpoint) return;
-        const lang = langSelect ? langSelect.value : "en-US";
-        const origText = triggerBtn.innerHTML;
-        triggerBtn.disabled = true;
-        triggerBtn.textContent = "Loading AI advice...";
+      if (langSelect && langSelect.dataset.bound !== "1") {
+        langSelect.dataset.bound = "1";
+        langSelect.addEventListener("change", () => {
+          const nextLang = langSelect.value || "en-US";
+          const url = typeof getEndpointFn === "function" ? getEndpointFn() : root.dataset.aiEndpoint;
+          this.fetchForLanguage(root, url, nextLang, storedByLang);
+        });
+      }
 
-        try {
-          const resp = await fetch(endpoint, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-CSRFToken": getCsrfFromCookie(),
-              "X-Requested-With": "XMLHttpRequest",
-            },
-            body: JSON.stringify({ language: lang }),
-          });
-          const data = await resp.json();
-          if (!resp.ok) throw new Error(data.error || "Could not load AI advice.");
-          window.SoilPrintAiAdvice.render(root, data);
-        } catch (err) {
-          if (window.showToast) window.showToast(err.message || "AI advice unavailable.", "warning");
-        } finally {
-          triggerBtn.innerHTML = origText;
-          triggerBtn.disabled = false;
-        }
-      });
+      if (endpoint) {
+        this.fetchForLanguage(root, endpoint, activeLang, storedByLang);
+      }
     },
   };
 })();

@@ -32,6 +32,7 @@
           <th>Soil Type</th>
           <th>Confidence</th>
           <th>Top Crop</th>
+          <th>Advisory</th>
           <th>Date</th>
           <th>Report</th>
         </tr>
@@ -64,6 +65,19 @@
             <td class="fw-semibold">{{ p.soil_type }}</td>
             <td>{{ p.confidence|floatformat:1 }}%</td>
             <td><span class="badge bg-grad-sky">{{ p.recommended_crop }}</span></td>
+            <td class="small" style="min-width: 240px; max-width: 340px;">
+              {% if p.stored_ai_advisory %}
+                <span class="badge text-bg-primary mb-1">AI-generated advice</span>
+                <span class="text-muted">({{ p.stored_ai_advisory.language_name }})</span>
+                <div><strong>Fertilizer:</strong> {{ p.stored_ai_advisory.fertilizer_plan }}</div>
+                <div><strong>Irrigation:</strong> {{ p.stored_ai_advisory.irrigation_schedule }}</div>
+                <div><strong>Season:</strong> {{ p.stored_ai_advisory.sowing_window }}</div>
+                <div><strong>Pests:</strong> {{ p.stored_ai_advisory.pest_and_disease }}</div>
+                <div><strong>Soil tip:</strong> {{ p.stored_ai_advisory.soil_improvement_tip }}</div>
+              {% else %}
+                <span class="text-muted">{{ p.advisory.fertilizer|default:"-"|truncatechars:110 }}</span>
+              {% endif %}
+            </td>
             <td class="small text-muted">{{ p.created_at|date:"M d, Y H:i" }}</td>
             <td>
               <a href="{% url 'predictions:pdf_report' p.id %}" class="btn btn-sm btn-outline-secondary" title="Download PDF Report">
@@ -72,7 +86,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr><td colspan="9" class="text-center text-muted py-4">No prediction logs found.</td></tr>
+          <tr><td colspan="10" class="text-center text-muted py-4">No prediction logs found.</td></tr>
         {% endfor %}
       </tbody>
     </table>

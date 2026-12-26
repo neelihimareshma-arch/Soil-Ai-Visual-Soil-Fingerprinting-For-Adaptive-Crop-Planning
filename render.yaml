@@ -1,0 +1,44 @@
+databases:
+  - name: soilprint-db
+    databaseName: soilprint
+    user: soilprint
+    plan: free
+
+services:
+  - type: web
+    name: soilprint-ai
+    runtime: python
+    plan: starter
+    rootDir: project/project
+    buildCommand: "bash build.sh"
+    startCommand: "gunicorn soilprint.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120"
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DEBUG
+        value: "False"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: soilprint-db
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY_2
+        sync: false
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash-lite"
+      - key: THINGSPEAK_CHANNEL_ID
+        sync: false
+      - key: THINGSPEAK_READ_KEY
+        sync: false
+      - key: THINGSPEAK_WRITE_KEY
+        sync: false
+      - key: THINGSPEAK_OFFLINE_MINUTES
+        value: "5"
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "5"

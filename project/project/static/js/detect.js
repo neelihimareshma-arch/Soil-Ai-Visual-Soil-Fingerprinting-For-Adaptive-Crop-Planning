@@ -329,15 +329,16 @@
       tipsEl.appendChild(col);
     });
 
-    const aiPanel = document.getElementById("detectAiAdvicePanel");
-    if (aiPanel && window.SoilPrintAiAdvice) {
-      aiPanel.dataset.aiEndpoint = data.ai_advice_url || "";
-      window.SoilPrintAiAdvice.bind(aiPanel, () => lastResultData?.ai_advice_url || "");
-      if (data.ai_advisory && data.ai_advisory.is_ai) {
-        window.SoilPrintAiAdvice.render(aiPanel, data.ai_advisory);
-      } else {
-        window.SoilPrintAiAdvice.reset(aiPanel);
-      }
+    const aiRoot = document.getElementById("detectAdvisoryWrapper");
+    if (aiRoot && window.SoilPrintAiAdvice) {
+      const storedByLang = (adv && adv.ai_by_language) || {};
+      aiRoot.dataset.aiEndpoint = data.ai_advisory_url || "";
+      window.SoilPrintAiAdvice.resetToStatic(aiRoot);
+      window.SoilPrintAiAdvice.init(
+        aiRoot,
+        () => lastResultData?.ai_advisory_url || "",
+        storedByLang
+      );
     }
 
     resultsSection.scrollIntoView({ behavior: "auto", block: "start" });

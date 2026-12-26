@@ -12,6 +12,7 @@ from django.utils import timezone
 from accounts.decorators import admin_required
 from accounts.forms import LoginForm
 from accounts.models import User
+from predictions.advisory_service import get_stored_ai_advisory
 from predictions.models import SoilPrediction
 from thingspeak.models import ThingSpeakChannel
 from thingspeak.rules import DEFAULT_FIELD_MAPPING
@@ -300,6 +301,8 @@ def prediction_logs_view(request):
         qs = qs.filter(mode=mode)
     paginator = Paginator(qs, 20)
     page_obj = paginator.get_page(request.GET.get("page", 1))
+    for item in page_obj:
+        item.stored_ai_advisory = get_stored_ai_advisory(item)
     activity_logs = AdminActivityLog.objects.select_related("user").all()[:20]
     return render(
         request,

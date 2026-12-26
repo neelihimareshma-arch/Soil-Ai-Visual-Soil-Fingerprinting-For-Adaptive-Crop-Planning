@@ -2,12 +2,36 @@
 
 import io
 from pathlib import Path
+from xml.sax.saxutils import escape as xml_escape
+
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Image as RLImage
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from .advisory_service import AI_ADVICE_DISCLAIMER, AI_ADVICE_LABEL, get_stored_ai_advisory
+
+
+def _resolve_pdf_font() -> str:
+    """Register Nirmala UI if available on Windows so English, Telugu, and Hindi render cleanly."""
+    font_name = "SoilPrintUnicode"
+    if font_name in pdfmetrics.getRegisteredFontNames():
+        return font_name
+    for candidate, kwargs in (
+        (Path(r"C:\Windows\Fonts\Nirmala.ttc"), {"subfontIndex": 0}),
+        (Path(r"C:\Windows\Fonts\arial.ttf"), {}),
+    ):
+        if candidate.exists():
+            try:
+                pdfmetrics.registerFont(TTFont(font_name, str(candidate), **kwargs))
+                return font_name
+            except Exception:
+                continue
+    return "Helvetica"
 
 
 def generate_prediction_pdf(prediction) -> io.BytesIO:
@@ -21,10 +45,12 @@ def generate_prediction_pdf(prediction) -> io.BytesIO:
         bottomMargin=1.5 * cm,
     )
 
+    base_font = _resolve_pdf_font()
     styles = getSampleStyleSheet()
     title_style = ParagraphStyle(
         "SoilTitle",
         parent=styles["Heading1"],
+        fontName=base_font,
         fontSize=18,
         textColor=colors.HexColor("#1b5e20"),
         spaceAfter=6,
@@ -32,13 +58,18 @@ def generate_prediction_pdf(prediction) -> io.BytesIO:
     h2_style = ParagraphStyle(
         "SoilH2",
         parent=styles["Heading2"],
+        fontName=base_font,
         fontSize=13,
         textColor=colors.HexColor("#2e7d32"),
         spaceBefore=12,
         spaceAfter=6,
     )
-    body = styles["BodyText"]
-    body.leading = 14
+    body = ParagraphStyle(
+        "SoilBody",
+        parent=styles["BodyText"],
+        fontName=base_font,
+        leading=14,
+    )
 
     elements = []
     elements.append(Paragraph("SoilPrint - Adaptive Crop Planning Report", title_style))
@@ -162,17 +193,66 @@ def generate_prediction_pdf(prediction) -> io.BytesIO:
     )
     elements.append(crop_table)
 
-    # Agronomic Action Plan
+    # Agronomic Action Plan (AI-generated advice if stored, else static fallback)
     adv = prediction.advisory or {}
-    elements.append(Paragraph("Adaptive Crop & Soil Action Plan", h2_style))
-    elements.append(Paragraph(f"<b>Fertilizer Schedule:</b> {adv.get('fertilizer', 'N/A')}", body))
-    elements.append(Spacer(1, 0.15 * cm))
-    elements.append(Paragraph(f"<b>Irrigation Plan:</b> {adv.get('irrigation', 'N/A')}", body))
-    elements.append(Spacer(1, 0.15 * cm))
-    elements.append(Paragraph(f"<b>Sowing Window:</b> {adv.get('season', 'N/A')}", body))
-    if adv.get("soil_notes"):
+    ai_adv = get_stored_ai_advisory(prediction)
+    if ai_adv:
+        lang_lbl = xml_escape(str(ai_adv.get("language_name") or ai_adv.get("language") or "English"))
+        model_lbl = xml_escape(str(ai_adv.get("model") or "Gemini"))
+        elements.append(Paragraph(f"Adaptive Crop &amp; Soil Action Plan - {AI_ADVICE_LABEL}", h2_style))
+        elements.append(Paragraph(f"<b>Source:</b> {AI_ADVICE_LABEL} ({lang_lbl}, model: {model_lbl})", body))
         elements.append(Spacer(1, 0.15 * cm))
-        elements.append(Paragraph(f"<b>Soil Characteristics:</b> {adv.get('soil_notes')}", body))
+        for field_key, field_title in (
+            ("fertilizer_plan", "Fertilizer Plan"),
+            ("irrigation_schedule", "Irrigation Schedule"),
+            ("sowing_window", "Sowing Window &amp; Season"),
+            ("pest_and_disease", "Top Pest &amp; Disease Watch Points"),
+            ("soil_improvement_tip", "Soil-Improvement Tip"),
+            ("safety_note", "Safety Note"),
+        ):
+            val = ai_adv.get(field_key)
+            if val:
+                elements.append(Paragraph(f"<b>{field_title}:</b> {xml_escape(str(val))}", body))
+                elements.append(Spacer(1, 0.12 * cm))
+
+        crop_notes = ai_adv.get("crop_notes") or []
+        if crop_notes:
+            note_rows = [["Crop", "Fertilizer", "Irrigation", "Season", "Pest Watch"]]
+            for cn in crop_notes[:3]:
+                note_rows.append([
+                    Paragraph(xml_escape(str(cn.get("crop", ""))), body),
+                    Paragraph(xml_escape(str(cn.get("fertilizer", ""))), body),
+                    Paragraph(xml_escape(str(cn.get("irrigation", ""))), body),
+                    Paragraph(xml_escape(str(cn.get("season", ""))), body),
+                    Paragraph(xml_escape(str(cn.get("pest_watch", ""))), body),
+                ])
+            note_table = Table(note_rows, colWidths=[2.3 * cm, 4.3 * cm, 3.8 * cm, 3.2 * cm, 3.8 * cm])
+            note_table.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e8f5e9")),
+                        ("FONTNAME", (0, 0), (-1, -1), base_font),
+                        ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#c8e6c9")),
+                        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                        ("PADDING", (0, 0), (-1, -1), 5),
+                    ]
+                )
+            )
+            elements.append(Spacer(1, 0.15 * cm))
+            elements.append(note_table)
+    else:
+        elements.append(Paragraph("Adaptive Crop &amp; Soil Action Plan", h2_style))
+        elements.append(Paragraph(f"<b>Fertilizer Schedule:</b> {xml_escape(str(adv.get('fertilizer', 'N/A')))}", body))
+        elements.append(Spacer(1, 0.15 * cm))
+        elements.append(Paragraph(f"<b>Irrigation Plan:</b> {xml_escape(str(adv.get('irrigation', 'N/A')))}", body))
+        elements.append(Spacer(1, 0.15 * cm))
+        elements.append(Paragraph(f"<b>Sowing Window:</b> {xml_escape(str(adv.get('season', 'N/A')))}", body))
+        if adv.get("soil_notes"):
+            elements.append(Spacer(1, 0.15 * cm))
+            elements.append(Paragraph(f"<b>Soil Characteristics:</b> {xml_escape(str(adv.get('soil_notes')))}", body))
+
+    elements.append(Spacer(1, 0.25 * cm))
+    elements.append(Paragraph(f"<i>{AI_ADVICE_DISCLAIMER}</i>", body))
 
     doc.build(elements)
     buffer.seek(0)

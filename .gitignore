@@ -1,0 +1,41 @@
+# Python & Virtual Environments
+venv/
+.venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Environment & Secrets (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+project/project/.env
+project/project/.env.*
+!project/project/.env.example
+
+# Local SQLite Database
+*.sqlite3
+*.sqlite3-journal
+db.sqlite3
+project/project/db.sqlite3
+
+# Collected Static Files (built during Render deploy)
+staticfiles/
+project/project/staticfiles/
+
+# User-uploaded runtime media (keep trained models in media/models/)
+media/uploads/
+media/datasets/
+project/project/media/uploads/
+project/project/media/datasets/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/

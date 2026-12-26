@@ -1,34 +1,77 @@
-<div id="{{ panel_id|default:'aiAdvicePanel' }}" class="glass-card p-3 mt-3" data-ai-endpoint="{{ ai_advice_url|default:'' }}">
-  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <div class="small text-muted">
-      Need crop, soil, and pH guidance tailored further or in another language?
-    </div>
-    <div class="d-flex flex-wrap align-items-center gap-2">
-      <select class="form-select form-select-sm" style="width: auto;" data-ai-role="lang-select" aria-label="Advice Language">
-        <option value="en-US">English</option>
-        <option value="te-IN">Telugu</option>
-        <option value="hi-IN">Hindi</option>
-        <option value="ta-IN">Tamil</option>
-        <option value="kn-IN">Kannada</option>
-        <option value="ml-IN">Malayalam</option>
-        <option value="mr-IN">Marathi</option>
-        <option value="bn-IN">Bengali</option>
-      </select>
-      <button type="button" class="btn btn-outline-primary btn-sm fw-semibold" data-ai-role="trigger-btn">
-        <i class="bi bi-stars me-1"></i>Get detailed AI advice
-      </button>
-    </div>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 mb-2">
+  <div class="d-flex align-items-center gap-2 flex-wrap">
+    <span data-ai-role="badge" class="badge {% if stored_ai_advisory %}text-bg-primary{% else %}text-bg-secondary{% endif %}">
+      {% if stored_ai_advisory %}AI-generated advice{% else %}Standard advisory{% endif %}
+    </span>
+    <span data-ai-role="status" class="small text-muted">
+      {% if stored_ai_advisory %}
+        {{ stored_ai_advisory.language_name }}{% if stored_ai_advisory.model %} &middot; {{ stored_ai_advisory.model }}{% endif %}
+      {% endif %}
+    </span>
   </div>
+  <div class="d-flex align-items-center gap-2">
+    <label class="small text-muted mb-0" for="{{ lang_select_id|default:'aiAdvisoryLangSelect' }}">Advice language</label>
+    <select id="{{ lang_select_id|default:'aiAdvisoryLangSelect' }}" class="form-select form-select-sm" style="width: auto;" data-ai-role="lang-select" aria-label="Advisory Language">
+      {% for code, name in ai_languages %}
+        <option value="{{ code }}">{{ name }}</option>
+      {% endfor %}
+    </select>
+  </div>
+</div>
 
-  <div data-ai-role="output-box" class="mt-3 pt-3 border-top {% if not ai_advisory or not ai_advisory.is_ai %}d-none{% endif %}">
-    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-      <span data-ai-role="badge" class="badge {% if ai_advisory and ai_advisory.is_ai %}text-bg-primary{% else %}text-bg-secondary{% endif %}">
-        {% if ai_advisory and ai_advisory.is_ai %}AI-generated advice{% else %}Static advisory{% endif %}
-      </span>
-      <span data-ai-role="meta" class="small text-muted">
-        {% if ai_advisory and ai_advisory.cached %}Cached{% endif %}
-      </span>
+<div data-ai-role="ai-box" class="{% if not stored_ai_advisory %}d-none{% endif %}">
+  <div class="row g-2 small">
+    <div class="col-md-6">
+      <div class="border rounded p-3 h-100">
+        <strong><i class="bi bi-bag-plus-fill text-success me-1"></i>Fertilizer Plan</strong>
+        <p class="mb-0 mt-1" data-ai-field="fertilizer_plan">{{ stored_ai_advisory.fertilizer_plan|default:"" }}</p>
+      </div>
     </div>
-    <div data-ai-role="body" class="small text-body" style="white-space: pre-line;">{% if ai_advisory and ai_advisory.is_ai %}{{ ai_advisory.advice_text }}{% endif %}</div>
+    <div class="col-md-6">
+      <div class="border rounded p-3 h-100">
+        <strong><i class="bi bi-droplet-fill text-info me-1"></i>Irrigation Schedule</strong>
+        <p class="mb-0 mt-1" data-ai-field="irrigation_schedule">{{ stored_ai_advisory.irrigation_schedule|default:"" }}</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="border rounded p-3 h-100">
+        <strong><i class="bi bi-calendar-check-fill text-warning me-1"></i>Sowing Window &amp; Season</strong>
+        <p class="mb-0 mt-1" data-ai-field="sowing_window">{{ stored_ai_advisory.sowing_window|default:"" }}</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="border rounded p-3 h-100">
+        <strong><i class="bi bi-bug-fill text-danger me-1"></i>Top Pest &amp; Disease Watch Points</strong>
+        <p class="mb-0 mt-1" data-ai-field="pest_and_disease">{{ stored_ai_advisory.pest_and_disease|default:"" }}</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="border rounded p-3 h-100">
+        <strong><i class="bi bi-layers-half text-primary me-1"></i>Soil-Improvement Tip</strong>
+        <p class="mb-0 mt-1" data-ai-field="soil_improvement_tip">{{ stored_ai_advisory.soil_improvement_tip|default:"" }}</p>
+      </div>
+    </div>
+    <div class="col-md-6">
+      <div class="border rounded p-3 h-100">
+        <strong><i class="bi bi-shield-check text-secondary me-1"></i>Safety Note</strong>
+        <p class="mb-0 mt-1" data-ai-field="safety_note">{{ stored_ai_advisory.safety_note|default:"" }}</p>
+      </div>
+    </div>
   </div>
+  <div data-ai-role="crop-notes" class="mt-2 small">
+    {% if stored_ai_advisory.crop_notes %}
+      <div class="border rounded p-2 bg-body-tertiary">
+        <div class="fw-bold mb-1">Per-Crop Notes</div>
+        {% for cn in stored_ai_advisory.crop_notes %}
+          <div class="mb-1">
+            <strong>{{ cn.crop }}:</strong> {{ cn.fertilizer }} | {{ cn.irrigation }} | {{ cn.season }} | Pests: {{ cn.pest_watch }}
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+</div>
+
+<div class="small text-muted mt-2" data-ai-role="disclaimer">
+  <i class="bi bi-info-circle me-1"></i>{{ ai_disclaimer|default:"Advisory only. Confirm doses with your local agriculture officer." }}
 </div>

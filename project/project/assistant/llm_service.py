@@ -515,8 +515,6 @@ def _run_for_key(contents, config, configured_model: str, stream: bool, key_slot
                         )
                         break
                     if _is_temporary_error(exc) and not temporary_retried:
-                        if has_backup and _classify_error(exc)[0] == "quota":
-                            raise
                         temporary_retried = True
                         continue
                     if (
@@ -553,7 +551,13 @@ def _run_for_key(contents, config, configured_model: str, stream: bool, key_slot
     raise RuntimeError("No Gemini client mode could be initialized.")
 
 
-def _run_gemini_with_fallback(contents, system_instruction: str | None = None, stream: bool = False):
+def _run_gemini_with_fallback(
+    contents,
+    system_instruction: str | None = None,
+    stream: bool = False,
+    response_mime_type: str | None = None,
+    response_schema=None,
+):
     """
     Try primary key (GEMINI_API_KEY) with AIza/AQ mode fallback + models.list() discovery;
     if primary fails with auth, permission, quota, or missing-key error, retry once with GEMINI_API_KEY_2.
@@ -567,6 +571,10 @@ def _run_gemini_with_fallback(contents, system_instruction: str | None = None, s
     cfg_kwargs = {"temperature": 0.5, "max_output_tokens": 1500}
     if system_instruction:
         cfg_kwargs["system_instruction"] = system_instruction
+    if response_mime_type:
+        cfg_kwargs["response_mime_type"] = response_mime_type
+    if response_schema is not None:
+        cfg_kwargs["response_schema"] = response_schema
     config = types.GenerateContentConfig(**cfg_kwargs)
 
     try:
@@ -683,6 +691,34 @@ def generate_plain_text_with_gemini(prompt: str) -> tuple[str, str, str | None]:
         err_code, _ = _classify_error(exc)
         logger.warning("Gemini plain-text advisory failed (%s): %s", err_code, _format_exception(exc))
         return "", "fallback", err_code
+
+
+def generate_structured_json_with_gemini(
+    prompt: str,
+    response_schema=None,
+) -> tuple[str, str, str, str | None]:
+    """
+    Single-turn structured JSON Gemini call using response_mime_type='application/json'
+    and response_schema. Reuses key, mode, model discovery, 20s timeout, and 429/500/503 retry.
+    Returns (raw_json_text, client_mode, model_used, error_code_or_none).
+    """
+    try:
+        resp, mode, model_used = _run_gemini_with_fallback(
+            prompt,
+            system_instruction=None,
+            stream=False,
+            response_mime_type="application/json",
+            response_schema=response_schema,
+        )
+        text = _extract_response_text(resp)
+        if not text:
+            err_code = "blocked" if _is_blocked_response(resp) else "empty"
+            return "", "fallback", model_used, err_code
+        return text, mode, model_used, None
+    except Exception as exc:
+        err_code, _ = _classify_error(exc)
+        logger.warning("Gemini structured advisory failed (%s): %s", err_code, _format_exception(exc))
+        return "", "fallback", get_gemini_model_status(), err_code
 
 
 def transcribe_audio_with_gemini(audio_bytes: bytes, mime_type: str = "audio/webm", preferred_lang: str = "en-US") -> tuple[str, str | None]:

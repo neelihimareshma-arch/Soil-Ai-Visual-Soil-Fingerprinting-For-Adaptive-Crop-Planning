@@ -44,11 +44,10 @@ project/
 
 ## Setup & Exact Run Commands (Windows PowerShell)
 
-1. **Create and activate a Python 3.11 virtual environment**:
+1. **Activate the Python 3.11 virtual environment (`C:\soilvenv`) and navigate to the project**:
    ```powershell
-   cd C:\Users\katak\OneDrive\Desktop\project
-   py -3.11 -m venv venv
-   .\venv\Scripts\Activate.ps1
+   cd C:\soilprint\project\project
+   C:\soilvenv\Scripts\Activate.ps1
    ```
 
 2. **Install dependencies**:
@@ -120,6 +119,15 @@ py manage.py test
 
 ---
 
+## Dynamic AI Crop Advisory
+
+When a soil or crop prediction result is displayed, SoilPrint renders the static `ml/features.py` advisory (`CROP_ADVISORY` / `get_crop_advice`) immediately and then fetches a structured JSON advisory from `POST /predictions/<id>/ai-advisory/` using Gemini (`assistant/llm_service.py`):
+
+- **Real inputs**: uses the predicted crop(s), soil type, confidence, N, P, K, pH, temperature, rainfall, season, latest ThingSpeak sensor readings (including humidity if available), and the selected language (`en-US`, `te-IN`, `hi-IN`, `ta-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `bn-IN`).
+- **Structured output & validation**: requests `response_mime_type="application/json"` with a Pydantic schema (`fertilizer_plan`, `irrigation_schedule`, `sowing_window`, `pest_and_disease`, `soil_improvement_tip`, `safety_note`, and per-crop `crop_notes`), strips HTML, and enforces field length limits.
+- **Persistence & caching**: saved inside `SoilPrediction.advisory["ai_by_language"][lang]` along with the language and model name, so it is generated only once per `(prediction, language)` and reused across Farmer History, Prediction Detail, Admin Prediction Logs, and PDF reports (labeled **AI-generated advice**).
+- **Resilience & safety**: enforces a 20-second timeout, one retry on HTTP 429/500/503, optional `GEMINI_API_KEY_2` backup, a 10 requests/minute per-user rate limit, owner/admin permission checks, static fallback when Gemini is unavailable, and the disclaimer *"Advisory only. Confirm doses with your local agriculture officer."*
+
 ## Gemini Assistant Diagnostics
 
 The assistant uses the `google-genai` SDK with two-key resilience and a rule-based static fallback (`assistant/static_answers.py`):
@@ -154,3 +162,27 @@ Core CSS tokens:
 | `--sp-font-body`, `--sp-font-display` | Interface and heading font stacks |
 
 Light/dark choice is stored in `localStorage` under `soilprint_theme`. The app honors reduced-motion preferences and pauses decorative motion when its section is off-screen or the browser tab is hidden.
+
+---
+
+## Deploying to Render (Production)
+
+The repository root includes `.gitignore` and `render.yaml`, while the Django app lives in `project/project/`.
+
+- **Python Version**: `3.11.9` (`.python-version` and `PYTHON_VERSION=3.11.9`; TensorFlow 2.22.0 requires Python 3.10–3.12).
+- **Root Directory**: `project/project`
+- **Build Command**: `bash build.sh` (installs `requirements.txt`, runs `collectstatic --no-input`, runs `migrate --no-input`).
+- **Start Command**: `gunicorn soilprint.wsgi:application --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120`
+- **Database**: PostgreSQL via `DATABASE_URL` (`dj-database-url` + `psycopg2-binary`), falling back to local SQLite (`db.sqlite3`) when `DATABASE_URL` is unset.
+- **Static & Media Files**: Static assets are served by WhiteNoise (`CompressedStaticFilesStorage`). Trained ML artifacts in `media/models/` (`soil_model.h5`, `crop_model.pkl`, `encoders.pkl`, `class_names.json`) are kept in Git; attach a Render Persistent Disk at `media` if user-uploaded images should survive restarts.
+- **ML Memory Note**: TensorFlow + MobileNetV2 + RandomForest typically needs >512 MB RAM during inference; use a single Gunicorn worker (`--workers 1`) and a Render **Standard** (or higher) instance for reliable visual soil classification.
+
+### Required Render Environment Variables
+- `PYTHON_VERSION=3.11.9`
+- `SECRET_KEY` (generated secret)
+- `DEBUG=False`
+- `DATABASE_URL` (Render PostgreSQL connection string)
+- `GEMINI_API_KEY` (optional, for live AI assistant & crop advisory)
+- `GEMINI_API_KEY_2` (optional backup Gemini key)
+- `GEMINI_MODEL=gemini-3.5-flash-lite`
+- `THINGSPEAK_CHANNEL_ID`, `THINGSPEAK_READ_KEY`, `THINGSPEAK_WRITE_KEY` (optional)
